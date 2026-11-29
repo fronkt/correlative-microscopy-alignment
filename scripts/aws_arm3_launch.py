@@ -214,6 +214,54 @@ cd /home/ubuntu
 rm -rf cma && git clone -q -b {BRANCH} /tmp/cma.bundle cma
 cd /home/ubuntu/cma && git log --oneline -1
 
+# Install dependencies cleanly BEFORE large downloads so CUDA/cuDNN is verified in <90s
+"$PYBIN" -m pip freeze | grep -iE '^(torch|nvidia-|triton)' > /tmp/torch-constraints.txt || true
+echo "Pinned DLAMI GPU packages:"
+cat /tmp/torch-constraints.txt | head -20
+
+# Export all site-packages nvidia/*/lib directories onto LD_LIBRARY_PATH
+NVIDIA_LIBS=$("$PYBIN" -c 'import glob, site, os; ds=sorted(set(os.path.dirname(p) for sp in site.getsitepackages() for p in glob.glob(os.path.join(sp, "nvidia", "*", "lib", "*.so*")))); print(":".join(ds))')
+if [ -n "$NVIDIA_LIBS" ]; then
+  export LD_LIBRARY_PATH="$NVIDIA_LIBS:/usr/local/cuda/lib64:${{LD_LIBRARY_PATH:-}}"
+fi
+
+# Verify cuDNN F.conv2d works BEFORE pip installs; if bare DLAMI cuDNN is broken, use a clean venv
+if ! "$PYBIN" -c "import torch, torch.nn.functional as F; y=F.conv2d(torch.randn(1,3,64,64,device='cuda'), torch.randn(8,3,3,3,device='cuda')); torch.cuda.synchronize(); print('CUDNN_PRE_OK', y.shape)"; then
+  echo "Bare DLAMI cuDNN check failed; creating clean self-contained PyTorch CUDA venv..."
+  "$PYBIN" -m venv /home/ubuntu/venv-arm3
+  source /home/ubuntu/venv-arm3/bin/activate
+  PYBIN=$(which python)
+  echo "$PYBIN" > /home/ubuntu/arm3_pybin
+  "$PYBIN" -m pip install -q --upgrade pip
+  "$PYBIN" -m pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cu128
+  NVIDIA_LIBS=$("$PYBIN" -c 'import glob, site, os; ds=sorted(set(os.path.dirname(p) for sp in site.getsitepackages() for p in glob.glob(os.path.join(sp, "nvidia", "*", "lib", "*.so*")))); print(":".join(ds))')
+  export LD_LIBRARY_PATH="$NVIDIA_LIBS:/usr/local/cuda/lib64:${{LD_LIBRARY_PATH:-}}"
+  "$PYBIN" -m pip freeze | grep -iE '^(torch|nvidia-|triton)' > /tmp/torch-constraints.txt || true
+fi
+
+"$PYBIN" -m pip install -q --upgrade pip
+"$PYBIN" -m pip install -q -c /tmp/torch-constraints.txt -e ".[dev]" kornia romatch transformers safetensors huggingface_hub pillow scipy scikit-image vismatch
+"$PYBIN" -m pip uninstall -y -q opencv-python || true
+"$PYBIN" -m pip install -q --force-reinstall --no-deps "opencv-python-headless==4.13.0.92"
+
+# Refresh LD_LIBRARY_PATH after pip installs and persist it for detached campaign script
+NVIDIA_LIBS=$("$PYBIN" -c 'import glob, site, os; ds=sorted(set(os.path.dirname(p) for sp in site.getsitepackages() for p in glob.glob(os.path.join(sp, "nvidia", "*", "lib", "*.so*")))); print(":".join(ds))')
+if [ -n "$NVIDIA_LIBS" ]; then
+  export LD_LIBRARY_PATH="$NVIDIA_LIBS:/usr/local/cuda/lib64:${{LD_LIBRARY_PATH:-}}"
+fi
+echo "${{LD_LIBRARY_PATH:-}}" > /home/ubuntu/arm3_ld_library_path
+
+export PYTHONPATH=/home/ubuntu/cma/src
+export TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
+export HF_HOME=/home/ubuntu/hf_cache
+export TORCH_HOME=/home/ubuntu/torch_cache
+mkdir -p "$HF_HOME" "$TORCH_HOME" /home/ubuntu/arm3-out/smoke /home/ubuntu/arm3-out/csv /home/ubuntu/arm3-out/npz
+
+"$PYBIN" -c "import torch, torch.nn.functional as F, cv2, vismatch; y=F.conv2d(torch.randn(1,3,64,64,device='cuda'), torch.randn(8,3,3,3,device='cuda')); torch.cuda.synchronize(); print('CUDNN_POST_OK torch', torch.__version__, 'cuda', torch.cuda.is_available(), torch.cuda.get_device_name(0), 'cv2', cv2.__version__, 'vismatch', getattr(vismatch, '__version__', '?'))"
+
+# Gate 1: unit tests
+"$PYBIN" -m pytest -q tests/test_overlay.py tests/test_detectors.py tests/test_triage.py
+
 # Verify and unpack Arm-3 external benchmark (58 pairs)
 echo "{EXT_SHA256}  /tmp/arm3_external.tar.gz" | sha256sum -c -
 mkdir -p /home/ubuntu/data
@@ -223,31 +271,14 @@ rm -f /tmp/arm3_external.tar.gz
 # Fetch AmalgaMatch
 {am_fetch}
 
-# Install dependencies cleanly, pinning opencv-python-headless==4.13.0.92
-pip install -q --upgrade pip
-pip install -q -e ".[dev]" kornia romatch transformers safetensors huggingface_hub pillow scipy scikit-image vismatch
-pip uninstall -y -q opencv-python || true
-pip install -q --force-reinstall --no-deps "opencv-python-headless==4.13.0.92"
-
-export PYTHONPATH=/home/ubuntu/cma/src
-export TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
-export HF_HOME=/home/ubuntu/hf_cache
-export TORCH_HOME=/home/ubuntu/torch_cache
-mkdir -p "$HF_HOME" "$TORCH_HOME" /home/ubuntu/arm3-out/smoke /home/ubuntu/arm3-out/csv /home/ubuntu/arm3-out/npz
-
-python -c "import torch, cv2, vismatch; print('torch', torch.__version__, 'cuda', torch.cuda.is_available(), torch.cuda.get_device_name(0), 'cv2', cv2.__version__, 'vismatch', getattr(vismatch, '__version__', '?'))"
-
-# Gate 1: unit tests
-python -m pytest -q tests/test_overlay.py tests/test_detectors.py tests/test_triage.py
-
 # Gate 2: 1-pair GPU smoke across EVERY backbone (caches weights + verifies zero import/CUDA bugs)
 for bb in {bb_list}; do
   echo "=== SMOKE GATE: $bb ==="
-  python scripts/run_arm3.py --backbone "$bb" --device cuda --jobs amalgamatch_kept --limit 1 \\
+  "$PYBIN" scripts/run_arm3.py --backbone "$bb" --device cuda --jobs amalgamatch_kept --limit 1 \\
     --amalgamatch-root /home/ubuntu/data/AmalgaMatch \\
     --external-root /home/ubuntu/data/arm3_external \\
     --out "/home/ubuntu/arm3-out/smoke/smoke_$bb.csv"
-  python - "$bb" <<'PY'
+  "$PYBIN" - "$bb" <<'PY'
 import csv, sys
 bb = sys.argv[1]
 rows = list(csv.DictReader(open(f"/home/ubuntu/arm3-out/smoke/smoke_{{bb}}.csv", newline="", encoding="utf-8")))
@@ -265,6 +296,10 @@ cat > /home/ubuntu/run_arm3_campaign.sh << 'RUNEOF'
 set -uo pipefail
 PYBIN=$(cat /home/ubuntu/arm3_pybin)
 export PATH="$(dirname "$PYBIN"):$PATH"
+LD_SAVED=$(cat /home/ubuntu/arm3_ld_library_path 2>/dev/null || true)
+if [ -n "$LD_SAVED" ]; then
+  export LD_LIBRARY_PATH="$LD_SAVED"
+fi
 export PYTHONPATH=/home/ubuntu/cma/src
 export TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
 export HF_HOME=/home/ubuntu/hf_cache
