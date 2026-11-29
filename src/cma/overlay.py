@@ -477,3 +477,352 @@ def inject_synthetic_bar(
         bar_typed = np.repeat(bar_typed[..., None], arr.shape[2], axis=2)
 
     return np.concatenate([arr, bar_typed], axis=0), int(bar_h)
+
+
+# ----------------------------------------------------------------------- Arm-4 multi-vendor detector & generators
+
+V2_MAX_DEPTH = 0.14
+V2_MIN_GLYPHS = 10
+V2_GLYPH_CONTRAST = 45
+V2_MAX_LINES = 4
+V2_EXACT_MARGIN_PX = 4
+
+
+def band_on_edge_v2(g: np.ndarray, edge: str) -> dict:
+    """Generalized multi-vendor text-band detector (1-4 lines, dark/light polarity, edge-background locked)."""
+    a = _edge_view(g, edge)
+    H, W = a.shape
+    depth = int(V2_MAX_DEPTH * H)
+    if depth < MIN_DEPTH_PX:
+        return dict(edge=edge, h_band_px=0, yes=False, n_glyphs=0, reason="too_thin")
+    q = (a[:depth] // 8).astype(np.int32)
+    # Lock to the outer edge's modal background bin so adjacent dark/light micrograph margins cannot merge in.
+    edge_hst = np.bincount(q[: min(6, depth)].ravel(), minlength=32)
+    bg_bin = int(edge_hst.argmax())
+    flat = np.zeros(depth, bool)
+    anchor = np.zeros(depth, bool)
+    for r in range(depth):
+        hst = np.bincount(q[r], minlength=32)
+        s = hst[bg_bin] + max(hst[bg_bin - 1] if bg_bin > 0 else 0, hst[bg_bin + 1] if bg_bin < 31 else 0)
+        flat[r] = s >= FLAT_FRAC * W
+        anchor[r] = s >= ANCHOR_FRAC * W
+    end, gap, r = -1, 0, 0
+    while r < depth:
+        if flat[r]:
+            end, gap = r, 0
+        else:
+            gap += 1
+            if gap > GAP:
+                break
+        r += 1
+    if end >= 0:
+        idx = np.flatnonzero(anchor[: end + 1])
+        end = int(idx[-1]) if len(idx) else -1
+    h_band = end + 1
+    res = dict(edge=edge, h_band_px=int(h_band), yes=False, n_glyphs=0, reason="")
+    if h_band < MIN_DEPTH_PX:
+        res["reason"] = "too_thin"
+        return res
+    reg = a[:h_band].astype(np.int16)
+    bg = float(np.median(reg))
+    fg = (np.abs(reg - bg) > V2_GLYPH_CONTRAST).astype(np.uint8)
+    n, _, st, _ = cv2.connectedComponentsWithStats(fg, connectivity=8)
+    area_max = 0.025 * reg.size
+    gl = [
+        (
+            st[k, cv2.CC_STAT_HEIGHT],
+            st[k, cv2.CC_STAT_TOP] + st[k, cv2.CC_STAT_HEIGHT] / 2.0,
+            st[k, cv2.CC_STAT_WIDTH],
+        )
+        for k in range(1, n)
+        if 5 <= st[k, cv2.CC_STAT_AREA] <= area_max
+        and MIN_GLYPH_H <= st[k, cv2.CC_STAT_HEIGHT] <= h_band
+        and st[k, cv2.CC_STAT_WIDTH] <= 0.12 * W
+    ]
+    res["n_glyphs"] = len(gl)
+    res["fg_frac"] = float(fg.mean())
+    if len(gl) < V2_MIN_GLYPHS:
+        res["reason"] = "few_glyphs"
+        return res
+    hh = np.array([g_[0] for g_ in gl], float)
+    cy = np.array([g_[1] for g_ in gl], float)
+    med = float(np.median(hh))
+    uni = float((np.abs(hh - med) <= UNIFORM_H * med).mean())
+    rem = np.ones(len(cy), bool)
+    covered = 0
+    for _ in range(V2_MAX_LINES):
+        best, bm = 0, None
+        for c in cy[rem]:
+            m_ = rem & (np.abs(cy - c) <= 0.6 * med)
+            if m_.sum() > best:
+                best, bm = int(m_.sum()), m_
+        if bm is None:
+            break
+        covered += best
+        rem &= ~bm
+    lines = covered / len(cy)
+    res["uniform_h"], res["line_frac"] = uni, lines
+    if uni >= MIN_UNIFORM and lines >= MIN_LINE_FRAC and 0.005 <= res["fg_frac"] <= 0.45:
+        res["yes"] = True
+    else:
+        res["reason"] = "not_text_like"
+    return res
+
+
+def analyze_v2(gray: np.ndarray) -> dict:
+    """Generalized multi-vendor top/bottom band detector (ignores left/right stitched padding margins)."""
+    g, f = work_image(gray)
+    bands = {e: band_on_edge_v2(g, e) for e in ("bottom", "top")}
+    labels = label_in_corners(g)
+    H, W = g.shape
+    yes_edges = [e for e, b in bands.items() if b["yes"]]
+    return dict(
+        h=int(gray.shape[0]),
+        w=int(gray.shape[1]),
+        overlay=bool(yes_edges),
+        any_overlay=bool(yes_edges or labels),
+        band_edges=yes_edges,
+        label_corners=[lb["corner"] for lb in labels],
+        band_frac={e: round(bands[e]["h_band_px"] / H, 4) for e in yes_edges},
+        band_px={e: bands[e]["h_band_px"] for e in yes_edges},
+        labels=labels,
+        work_scale=f,
+        work_hw=(H, W),
+    )
+
+
+def exact_crop_rule(
+    a_src: dict,
+    a_tgt: dict,
+    margin_px: int = V2_EXACT_MARGIN_PX,
+    require_shared: bool = True,
+) -> CropRule | None:
+    """Per-image exact-depth crop rule (no paired max-fraction union, no 2% fractional padding).
+
+    Removes each image's own detected edge-band height plus a small fixed pixel margin (`margin_px`),
+    preventing unnecessary interior microstructure loss on unequal-size pairs.
+    """
+    ca = _candidates(a_src)
+    cb = _candidates(a_tgt)
+    # Prefer top/bottom text bands; fall back to shared corner labels only when both match
+    bands_s = {s: r for r, s, t in ca if t.startswith("band:")}
+    bands_t = {s: r for r, s, t in cb if t.startswith("band:")}
+    shared_band_sides = sorted(set(bands_s) & set(bands_t))
+    if shared_band_sides:
+        side = max(shared_band_sides, key=lambda s: max(bands_s[s] / a_src["h"], bands_t[s] / a_tgt["h"]))
+        rs = min(a_src["h"] - 1, int(bands_s[side]) + int(margin_px))
+        rt = min(a_tgt["h"] - 1, int(bands_t[side]) + int(margin_px))
+        return CropRule("overlay_exact", side, rs, rt)
+    if not require_shared and (bands_s or bands_t):
+        all_sides = sorted(set(bands_s) | set(bands_t))
+        side = all_sides[0]
+        rs = min(a_src["h"] - 1, int(bands_s.get(side, 0)) + (int(margin_px) if side in bands_s else 0))
+        rt = min(a_tgt["h"] - 1, int(bands_t.get(side, 0)) + (int(margin_px) if side in bands_t else 0))
+        return CropRule("overlay_exact", side, rs, rt)
+    # Fallback to shared corner labels (e.g., C103)
+    shared_tags = {t for _, _, t in ca if t.startswith("label:")} & {t for _, _, t in cb if t.startswith("label:")}
+    if not shared_tags:
+        return None
+    side = sorted({s for _, s, t in ca if t in shared_tags})[0]
+    rs = max(r for r, s, t in ca if s == side and t in shared_tags) + int(margin_px)
+    rt = max(r for r, s, t in cb if s == side and t in shared_tags) + int(margin_px)
+    return CropRule("overlay_exact", side, min(a_src["h"] - 1, rs), min(a_tgt["h"] - 1, rt))
+
+
+def _render_zeiss_canvas(variant: str = "src", canvas_h: int = 160, canvas_w: int = 2048) -> np.ndarray:
+    """Render a realistic Zeiss SmartSEM black 2-line bottom data bar (same template, optional diff text)."""
+    bar = np.full((canvas_h, canvas_w), 14, dtype=np.uint8)
+    bar[0:3, :] = 230
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    if variant == "tgt":
+        scale_lbl = "5 um"
+        r1 = [(380, "EHT = 20.00 kV"), (900, "WD = 12.1 mm"), (1380, "Signal A = AsB")]
+        r2 = [(380, "Mag = 2.50 KX"), (900, "Date :18 Apr 2024"), (1440, "Time :14:38:05")]
+    else:
+        scale_lbl = "10 um"
+        r1 = [(380, "EHT = 5.00 kV"), (900, "WD =  8.4 mm"), (1380, "Signal A = SE2")]
+        r2 = [(380, "Mag = 1.50 KX"), (900, "Date :14 Mar 2024"), (1440, "Time :10:14:22")]
+    # Left scale-bar bracket
+    cv2.putText(bar, scale_lbl, (65, 58), font, 1.35, 245, 3, cv2.LINE_AA)
+    cv2.line(bar, (36, 98), (300, 98), 245, 5)
+    cv2.line(bar, (36, 80), (36, 116), 245, 5)
+    cv2.line(bar, (300, 80), (300, 116), 245, 5)
+    cv2.putText(bar, "ZEISS", (1845, 118), font, 1.35, 235, 3, cv2.LINE_AA)
+    for x, txt in r1:
+        cv2.putText(bar, txt, (x, 58), font, 1.25, 242, 3, cv2.LINE_AA)
+    for x, txt in r2:
+        cv2.putText(bar, txt, (x, 124), font, 1.25, 242, 3, cv2.LINE_AA)
+    return bar
+
+
+def _render_jeol_canvas(canvas_h: int = 110, canvas_w: int = 2048) -> np.ndarray:
+    """Render a realistic JEOL SEM compact single-line black bar with crisp white text."""
+    bar = np.full((canvas_h, canvas_w), 12, dtype=np.uint8)
+    bar[0:2, :] = 180
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    cv2.putText(bar, "SEI", (36, 74), font, 1.55, 248, 3, cv2.LINE_AA)
+    cv2.putText(bar, "15.0kV", (220, 74), font, 1.55, 248, 3, cv2.LINE_AA)
+    cv2.putText(bar, "X1,000", (540, 74), font, 1.55, 248, 3, cv2.LINE_AA)
+    cv2.rectangle(bar, (880, 48), (1180, 62), 248, -1)
+    cv2.putText(bar, "10um", (1210, 74), font, 1.55, 248, 3, cv2.LINE_AA)
+    cv2.putText(bar, "WD 10.0mm", (1520, 74), font, 1.55, 248, 3, cv2.LINE_AA)
+    return bar
+
+
+def _render_tescan_3line_canvas(canvas_h: int = 210, canvas_w: int = 2048) -> np.ndarray:
+    """Render a realistic TESCAN / Oxford AZtec inverted-polarity (dark text on light gray) 3-line banner."""
+    bar = np.full((canvas_h, canvas_w), 236, dtype=np.uint8)
+    bar[0:3, :] = 40
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    rows = [
+        [(30, "SEM HV: 20.0 kV"), (560, "WD: 15.00 mm"), (1100, "MIRA3 TESCAN"), (1660, "50 um")],
+        [(30, "View field: 208 um"), (560, "Det: BSE"), (1100, "BI: 12.00"), (1620, "Date: 03/14/24")],
+        [(30, "SEM MAG: 1.00 kx"), (560, "Vac: HiVac"), (1100, "Oxford AZtec"), (1620, "Scan: 10 us")],
+    ]
+    ys = (56, 122, 188)
+    for y, items in zip(ys, rows):
+        for x, txt in items:
+            cv2.putText(bar, txt, (x, y), font, 1.15, 20, 3, cv2.LINE_AA)
+    # Dark scale bar in top-right cell
+    cv2.rectangle(bar, (1620, 68), (1990, 80), 20, -1)
+    return bar
+
+
+MULTI_VENDOR_STYLES = (
+    "ctrl_blank",
+    "ctrl_texture",
+    "ctrl_shared_tex",
+    "velox_same",
+    "zeiss_same",
+    "zeiss_diff",
+    "jeol_same",
+    "tescan_3line",
+    "interior_overlay",
+)
+
+
+def inject_overlay(
+    img: np.ndarray,
+    style: str,
+    variant: str = "src",
+    seed: int = 0,
+) -> tuple[np.ndarray, int]:
+    """Apply a multi-vendor banner, equal-height non-text control, or floating interior overlay.
+
+    For bottom-appended banners/controls, appends below `img` (strictly preserving all original
+    micrograph pixels and GT coordinates) and returns `(out_img, bar_h)`.
+    For `interior_overlay`, draws a floating scale bar at y = 0.78*H (strictly outside the outer
+    12% edge strip) + top-right corner logo in-place and returns `(out_img, 0)`.
+    """
+    arr = np.asarray(img)
+    is_u8 = arr.dtype == np.uint8
+    h, w = arr.shape[:2]
+
+    if style == "interior_overlay":
+        out = arr.copy()
+        f = out.astype(np.float32) / 255.0 if is_u8 else out.astype(np.float32).copy()
+        u8 = np.clip(np.round((f[..., 0] if f.ndim == 3 else f) * 255.0), 0, 255).astype(np.uint8)
+        # Floating scale bar box at y in [0.74*h, 0.83*h], x in [0.52*w, 0.86*w] (outside outer 12% band!)
+        y0, y1 = int(round(0.74 * h)), int(round(0.83 * h))
+        x0, x1 = int(round(0.52 * w)), int(round(0.86 * w))
+        bh, bw = max(24, y1 - y0), max(80, x1 - x0)
+        box = np.full((bh, bw), 24, dtype=np.uint8)
+        box[0:2, :] = 235
+        box[-2:, :] = 235
+        box[:, 0:2] = 235
+        box[:, -2:] = 235
+        fs = max(0.45, min(2.2, bh / 52.0))
+        th = max(1, int(round(fs * 2.0)))
+        cv2.putText(box, "20 um", (int(0.10 * bw), int(0.48 * bh)), cv2.FONT_HERSHEY_SIMPLEX, fs, 248, th, cv2.LINE_AA)
+        cv2.rectangle(box, (int(0.10 * bw), int(0.64 * bh)), (int(0.88 * bw), int(0.78 * bh)), 248, -1)
+        # Top-right corner logo box (strictly inside [0.02*h..0.08*h, 0.82*w..0.98*w])
+        ly0, ly1 = int(round(0.02 * h)), int(round(0.085 * h))
+        lx0, lx1 = int(round(0.80 * w)), int(round(0.98 * w))
+        lbh, lbw = max(18, ly1 - ly0), max(50, lx1 - lx0)
+        lbox = np.full((lbh, lbw), 20, dtype=np.uint8)
+        lfs = max(0.38, min(1.8, lbh / 42.0))
+        lth = max(1, int(round(lfs * 2.0)))
+        cv2.putText(lbox, "ZEISS", (int(0.12 * lbw), int(0.74 * lbh)), cv2.FONT_HERSHEY_SIMPLEX, lfs, 245, lth, cv2.LINE_AA)
+        u8_copy = u8.copy()
+        u8_copy[y0 : y0 + bh, x0 : x0 + bw] = box[: min(bh, h - y0), : min(bw, w - x0)]
+        u8_copy[ly0 : ly0 + lbh, lx0 : lx0 + lbw] = lbox[: min(lbh, h - ly0), : min(lbw, w - lx0)]
+        # Write patches into output preserving dtype/channels
+        if is_u8:
+            if out.ndim == 3:
+                out[y0 : y0 + bh, x0 : x0 + bw] = box[: min(bh, h - y0), : min(bw, w - x0), None]
+                out[ly0 : ly0 + lbh, lx0 : lx0 + lbw] = lbox[: min(lbh, h - ly0), : min(lbw, w - lx0), None]
+            else:
+                out = u8_copy
+            return out, 0
+        bf = box[: min(bh, h - y0), : min(bw, w - x0)].astype(np.float32) / 255.0
+        lf = lbox[: min(lbh, h - ly0), : min(lbw, w - lx0)].astype(np.float32) / 255.0
+        if f.ndim == 3:
+            f[y0 : y0 + bh, x0 : x0 + bw] = bf[..., None]
+            f[ly0 : ly0 + lbh, lx0 : lx0 + lbw] = lf[..., None]
+        else:
+            f[y0 : y0 + bh, x0 : x0 + bw] = bf
+            f[ly0 : ly0 + lbh, lx0 : lx0 + lbw] = lf
+        return f.astype(arr.dtype), 0
+
+    bar_fracs = {
+        "ctrl_blank": 0.066,
+        "ctrl_texture": 0.066,
+        "ctrl_shared_tex": 0.066,
+        "velox_same": 0.066,
+        "zeiss_same": 0.075,
+        "zeiss_diff": 0.075,
+        "jeol_same": 0.052,
+        "tescan_3line": 0.095,
+    }
+    if style not in bar_fracs:
+        raise ValueError(f"unsupported overlay style: {style!r}")
+    bar_frac = bar_fracs[style]
+    bar_h = max(32, int(round(bar_frac / (1.0 - bar_frac) * h)))
+
+    if style == "ctrl_blank":
+        bar_u8 = np.full((bar_h, w), 86, dtype=np.uint8)
+    elif style == "ctrl_texture":
+        f_in = arr.astype(np.float32) / 255.0 if is_u8 else arr.astype(np.float32)
+        adj = f_in[max(0, h - bar_h) : h]
+        mu = float(adj.mean())
+        sd = max(float(adj.std()), 0.03)
+        s_val = (int(seed) * 2654435761 + (104729 if variant == "src" else 224737)) & 0xFFFFFFFF
+        rng = np.random.default_rng(s_val)
+        z = cv2.GaussianBlur(rng.standard_normal((bar_h, w)).astype(np.float32), (3, 3), 0.8)
+        z = (z - float(z.mean())) / (float(z.std()) + 1e-6)
+        bar_u8 = np.clip(np.round((mu + sd * z) * 255.0), 0, 255).astype(np.uint8)
+    elif style == "ctrl_shared_tex":
+        # Identical high-contrast non-text band-limited noise strip across src and tgt (fixed canvas resized)
+        rng = np.random.default_rng(20261129)
+        c_raw = rng.standard_normal((144, 2048)).astype(np.float32)
+        c_tex = cv2.GaussianBlur(c_raw, (9, 9), 2.2)
+        c_tex = (c_tex - float(c_tex.mean())) / (float(c_tex.std()) + 1e-6)
+        canvas = np.clip(np.round((0.50 + 0.28 * c_tex) * 255.0), 15, 240).astype(np.uint8)
+        bar_u8 = cv2.resize(canvas, (w, bar_h), interpolation=cv2.INTER_AREA if w < 2048 else cv2.INTER_LINEAR)
+    else:
+        if style == "velox_same":
+            canvas = _render_velox_bar_canvas()
+        elif style == "zeiss_same":
+            canvas = _render_zeiss_canvas(variant="src")
+        elif style == "zeiss_diff":
+            canvas = _render_zeiss_canvas(variant=variant)
+        elif style == "jeol_same":
+            canvas = _render_jeol_canvas()
+        elif style == "tescan_3line":
+            canvas = _render_tescan_3line_canvas()
+        else:
+            raise ValueError(style)
+        interp = cv2.INTER_AREA if (bar_h < canvas.shape[0] or w < canvas.shape[1]) else cv2.INTER_LINEAR
+        bar_u8 = cv2.resize(canvas, (w, bar_h), interpolation=interp)
+        if bar_h < 60:
+            if style == "tescan_3line":
+                fg = bar_u8 < 140
+                bar_u8 = np.where(fg, np.minimum(bar_u8, 30), np.maximum(bar_u8, 225)).astype(np.uint8)
+            else:
+                fg = bar_u8 > 125
+                bar_u8 = np.where(fg, np.maximum(bar_u8, 220), np.minimum(bar_u8, 88 if style == "velox_same" else 20)).astype(np.uint8)
+
+    bar_typed = bar_u8 if is_u8 else (bar_u8.astype(np.float32) / 255.0).astype(arr.dtype)
+    if arr.ndim == 3:
+        bar_typed = np.repeat(bar_typed[..., None], arr.shape[2], axis=2)
+    return np.concatenate([arr, bar_typed], axis=0), int(bar_h)

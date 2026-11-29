@@ -80,6 +80,199 @@ def equivariance_rot90(
     return float(err_px), float(err_diag)
 
 
+# --------------------------------------------------------------------------- fair equivariance: small-angle & interior crop
+
+
+def rot_angle_matrix(h_t: int, w_t: int, angle_deg: float = 7.0) -> np.ndarray:
+    """Exact 3x3 affine mapping from original target coords to `rotate_small_angle` coords."""
+    cx, cy = (float(w_t) - 1.0) / 2.0, (float(h_t) - 1.0) / 2.0
+    M = cv2.getRotationMatrix2D((cx, cy), float(angle_deg), 1.0)
+    H = np.eye(3, dtype=np.float64)
+    H[:2, :3] = M
+    return H
+
+
+def rotate_small_angle(img: np.ndarray, angle_deg: float = 7.0) -> np.ndarray:
+    """Rotate image by `angle_deg` around its center with BORDER_REFLECT_101 (no black corner wedges)."""
+    h, w = img.shape[:2]
+    M = rot_angle_matrix(h, w, angle_deg)[:2, :3]
+    return cv2.warpAffine(
+        img, M, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT_101
+    )
+
+
+def equivariance_small_angle(
+    H_ts: np.ndarray | None,
+    H_rot: np.ndarray | None,
+    h_s: int,
+    w_s: int,
+    h_t: int,
+    w_t: int,
+    angle_deg: float = 7.0,
+    grid_n: int = 5,
+) -> tuple[float, float]:
+    """Pull back H_rot (rot_angle(tgt) -> src) to original target coords and compare to H_ts."""
+    if H_ts is None or H_rot is None:
+        return float("inf"), float("inf")
+    H_ts = np.asarray(H_ts, dtype=np.float64)
+    H_rot = np.asarray(H_rot, dtype=np.float64)
+    if not (np.all(np.isfinite(H_ts)) and np.all(np.isfinite(H_rot))):
+        return float("inf"), float("inf")
+    pts_t = grid_points(h_t, w_t, grid_n)
+    H_pullback = H_rot @ rot_angle_matrix(h_t, w_t, angle_deg)
+    err_px = transform_distance(H_ts, H_pullback, pts_t)
+    diag_s = math.hypot(h_s, w_s)
+    err_diag = err_px / diag_s if (math.isfinite(err_px) and diag_s > 0) else float("inf")
+    return float(err_px), float(err_diag)
+
+
+def interior_crop(img: np.ndarray, frac: float = 0.05) -> tuple[np.ndarray, int, int]:
+    """Symmetric interior crop removing `frac` from all 4 sides (zero interpolation, upright preserved)."""
+    h, w = img.shape[:2]
+    ky = max(1, int(round(frac * h)))
+    kx = max(1, int(round(frac * w)))
+    if 2 * ky >= h - 4 or 2 * kx >= w - 4:
+        return img.copy(), 0, 0
+    return img[ky : h - ky, kx : w - kx].copy(), ky, kx
+
+
+def interior_crop_matrix(ky: int, kx: int) -> np.ndarray:
+    """Exact 3x3 translation mapping original target coords (x, y) -> cropped coords (x - kx, y - ky)."""
+    return np.array(
+        [[1.0, 0.0, -float(kx)], [0.0, 1.0, -float(ky)], [0.0, 0.0, 1.0]],
+        dtype=np.float64,
+    )
+
+
+def equivariance_interior_crop(
+    H_ts: np.ndarray | None,
+    H_crop: np.ndarray | None,
+    h_s: int,
+    w_s: int,
+    h_t: int,
+    w_t: int,
+    ky: int,
+    kx: int,
+    grid_n: int = 5,
+) -> tuple[float, float]:
+    """Pull back H_crop (interior_crop(tgt) -> src) to original target coords and compare to H_ts."""
+    if H_ts is None or H_crop is None:
+        return float("inf"), float("inf")
+    H_ts = np.asarray(H_ts, dtype=np.float64)
+    H_crop = np.asarray(H_crop, dtype=np.float64)
+    if not (np.all(np.isfinite(H_ts)) and np.all(np.isfinite(H_crop))):
+        return float("inf"), float("inf")
+    pts_t = grid_points(h_t, w_t, grid_n)
+    H_pullback = H_crop @ interior_crop_matrix(ky, kx)
+    err_px = transform_distance(H_ts, H_pullback, pts_t)
+    diag_s = math.hypot(h_s, w_s)
+    err_diag = err_px / diag_s if (math.isfinite(err_px) and diag_s > 0) else float("inf")
+    return float(err_px), float(err_diag)
+
+
+# --------------------------------------------------------------------------- correspondence-level border masking
+
+
+def mask_border_correspondences(
+    corr: Correspondences,
+    side_s: str | None,
+    rows_s: int,
+    side_t: str | None,
+    rows_t: int,
+    h_s: int,
+    h_t: int,
+) -> Correspondences:
+    """Discard any correspondence whose source OR target keypoint lies inside the detected edge band."""
+    if len(corr) == 0:
+        return corr
+    keep = np.ones(len(corr), dtype=bool)
+    if side_s == "bottom" and rows_s > 0:
+        keep &= corr.a_xy[:, 1] < float(h_s - rows_s)
+    elif side_s == "top" and rows_s > 0:
+        keep &= corr.a_xy[:, 1] >= float(rows_s)
+    if side_t == "bottom" and rows_t > 0:
+        keep &= corr.b_xy[:, 1] < float(h_t - rows_t)
+    elif side_t == "top" and rows_t > 0:
+        keep &= corr.b_xy[:, 1] >= float(rows_t)
+    return Correspondences(
+        a_xy=corr.a_xy[keep].copy(),
+        b_xy=corr.b_xy[keep].copy(),
+        confidence=corr.confidence[keep].copy(),
+    )
+
+
+def grid_occupancy(xy: np.ndarray, h: int, w: int, n_bins: int = 8) -> float:
+    """Fraction of occupied n_bins x n_bins cells in [0, w] x [0, h] (outlier-resistant coverage)."""
+    pts = np.asarray(xy, dtype=np.float64).reshape(-1, 2)
+    pts = pts[np.all(np.isfinite(pts), axis=1)]
+    if len(pts) == 0 or h <= 0 or w <= 0:
+        return 0.0
+    gx = np.clip((pts[:, 0] / float(w) * n_bins).astype(np.int32), 0, n_bins - 1)
+    gy = np.clip((pts[:, 1] / float(h) * n_bins).astype(np.int32), 0, n_bins - 1)
+    cells = gy * n_bins + gx
+    return float(len(np.unique(cells)) / float(n_bins * n_bins))
+
+
+def spatial_inlier_metrics_extended(
+    inlier_src_xy: np.ndarray,
+    inlier_tgt_xy: np.ndarray,
+    h_s: int,
+    w_s: int,
+    h_t: int,
+    w_t: int,
+    s1: float,
+    n_inliers: int,
+) -> dict[str, float]:
+    """Full spatial ablation suite: symmetric hull/grid8, border bands 8-15%, hull exponents, count-aware guard."""
+    src = np.asarray(inlier_src_xy, dtype=np.float64).reshape(-1, 2)
+    tgt = np.asarray(inlier_tgt_xy, dtype=np.float64).reshape(-1, 2)
+    hs, ws, ht, wt = float(h_s), float(w_s), float(h_t), float(w_t)
+    hull_s = _hull_area_frac(src, h_s, w_s)
+    hull_t = _hull_area_frac(tgt, h_t, w_t)
+    hull_max = max(hull_s, hull_t)
+    g8_s = grid_occupancy(src, h_s, w_s, 8)
+    g8_t = grid_occupancy(tgt, h_t, w_t, 8)
+    g8_max = max(g8_s, g8_t)
+
+    def _paired_border(ef: float) -> float:
+        if len(src) == 0 or len(tgt) == 0:
+            return 0.0
+        return max(
+            float(np.mean((src[:, 1] >= (1.0 - ef) * hs) & (tgt[:, 1] >= (1.0 - ef) * ht))),
+            float(np.mean((src[:, 1] < ef * hs) & (tgt[:, 1] < ef * ht))),
+            float(np.mean((src[:, 0] < ef * ws) & (tgt[:, 0] < ef * wt))),
+            float(np.mean((src[:, 0] >= (1.0 - ef) * ws) & (tgt[:, 0] >= (1.0 - ef) * wt))),
+        )
+
+    fb08 = _paired_border(0.08)
+    fb10 = _paired_border(0.10)
+    fb12 = _paired_border(0.12)
+    fb15 = _paired_border(0.15)
+    ht_pos = max(0.0, hull_t)
+    s_g_025 = float(s1 * (ht_pos ** 0.25) * (1.0 - fb12))
+    s_g_050 = float(s1 * math.sqrt(ht_pos) * (1.0 - fb12))
+    s_g_100 = float(s1 * ht_pos * (1.0 - fb12))
+    s_g_sym_hull = float(s1 * math.sqrt(max(0.0, hull_max)) * (1.0 - fb12))
+    s_grid_sym = float(s1 * math.sqrt(max(0.0, g8_max)) * (1.0 - fb12))
+    n_inl_g = float(n_inliers * math.sqrt(max(0.0, g8_max)) * (1.0 - fb12))
+    return dict(
+        hull_area_max=hull_max,
+        grid8_src=g8_s,
+        grid8_tgt=g8_t,
+        grid8_max=g8_max,
+        f_border_08=fb08,
+        f_border_10=fb10,
+        f_border_12=fb12,
+        f_border_15=fb15,
+        s_g_p025=s_g_025,
+        s_g_p050=s_g_050,
+        s_g_p100=s_g_100,
+        s_g_sym_hull=s_g_sym_hull,
+        s_grid_sym=s_grid_sym,
+        n_inl_g=n_inl_g,
+    )
+
+
 # --------------------------------------------------------------------------- forward-backward cycle consistency
 
 
