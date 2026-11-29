@@ -14,6 +14,8 @@ from cma.overlay import (
     analyze,
     crop_overlay,
     detect_overlay,
+    inject_synthetic_bar,
+    inpaint_overlay,
     overlay_rule,
     sham_rule,
     uncrop_homography,
@@ -105,3 +107,46 @@ def test_top_crop_without_uncrop_is_wrong():
     rule = CropRule("overlay", "top", 50, 20)
     assert np.allclose(uncrop_homography(H_id, rule)[:2, 2], [0.0, 30.0])
     assert np.allclose(uncrop_homography(H_id, CropRule("overlay", "bottom", 50, 20)), np.eye(3))
+
+
+@pytest.mark.parametrize("side", ["bottom", "top"])
+def test_inpaint_overlay_preserves_shape_removes_banner_and_is_uncorrelated(side):
+    im_s = banner_image(seed=10)
+    im_t = banner_image(seed=11)
+    if side == "top":
+        im_s, im_t = im_s[::-1].copy(), im_t[::-1].copy()
+    rule = overlay_rule(analyze(im_s), analyze(im_t))
+    assert rule is not None and rule.side == side
+
+    # Float [0, 1] 2D and 3D inputs preserve shape and dtype
+    s_f = im_s.astype(np.float32) / 255.0
+    t_f = np.repeat((im_t.astype(np.float32) / 255.0)[..., None], 3, axis=2)
+    s_inp, t_inp = inpaint_overlay(s_f, t_f, rule, seed=42)
+    assert s_inp.shape == s_f.shape and s_inp.dtype == s_f.dtype
+    assert t_inp.shape == t_f.shape and t_inp.dtype == t_f.dtype
+    assert detect_overlay(np.clip(np.round(s_inp * 255), 0, 255).astype(np.uint8)) is None
+    assert detect_overlay(np.clip(np.round(t_inp[..., 0] * 255), 0, 255).astype(np.uint8)) is None
+
+    # Independent noise across src and tgt inside the filled band
+    k = rule.rows_src
+    band_s = s_inp[-k:] if side == "bottom" else s_inp[:k]
+    band_t = t_inp[-k:, :, 0] if side == "bottom" else t_inp[:k, :, 0]
+    corr = float(np.corrcoef(band_s.ravel(), band_t.ravel())[0, 1])
+    assert abs(corr) < 0.05
+
+
+@pytest.mark.parametrize("hw", [(430, 512), (1024, 1536), (2048, 2048)])
+def test_inject_synthetic_bar_appends_untouched_and_is_detected(hw):
+    rng = np.random.default_rng(hw[0])
+    img = rng.uniform(0.15, 0.85, size=hw).astype(np.float32)
+    bar_img, bar_h = inject_synthetic_bar(img)
+    assert bar_img.shape == (hw[0] + bar_h, hw[1])
+    assert bar_img.dtype == img.dtype
+    # Original pixels strictly preserved
+    assert np.array_equal(bar_img[: hw[0]], img)
+    # Frozen detector finds the injected bottom banner
+    u8 = np.clip(np.round(bar_img * 255.0), 0, 255).astype(np.uint8)
+    det = detect_overlay(u8)
+    assert det is not None and det[0] == "bottom"
+    rule = overlay_rule(analyze(u8), analyze(u8))
+    assert rule is not None and rule.side == "bottom" and rule.rows_src >= bar_h

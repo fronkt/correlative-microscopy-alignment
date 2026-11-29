@@ -5,6 +5,7 @@ from cma.matchers.matchanything import MatchAnythingMatcher
 from cma.matchers.oracle import OracleMatcher
 from cma.matchers.roma import RoMaMatcher
 from cma.matchers.sift import SIFTMatcher
+from cma.matchers.vismatch_wrappers import MinimaMatcher, RoMaV2Matcher
 
 __all__ = [
     "Correspondences",
@@ -13,7 +14,9 @@ __all__ = [
     "Matcher",
     "MatchAnythingMatcher",
     "MatcherNotInstalled",
+    "MinimaMatcher",
     "OracleMatcher",
     "RoMaMatcher",
+    "RoMaV2Matcher",
     "SIFTMatcher",
 ]

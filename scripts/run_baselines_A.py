@@ -69,6 +69,18 @@ def make_matcher(name: str, device: str, ft_weights: str | None = None):
         m = MatchAnythingMatcher(device=device, resize_mode="stretch")
         m.name = "matchanything_stretch"  # distinct rows in the results CSV
         return m
+    if name == "romav2":
+        from cma.matchers import RoMaV2Matcher
+        return RoMaV2Matcher(device=device)
+    if name == "minima_roma":
+        from cma.matchers import MinimaMatcher
+        return MinimaMatcher(variant="roma", device=device)
+    if name == "minima_loftr":
+        from cma.matchers import MinimaMatcher
+        return MinimaMatcher(variant="loftr", device=device)
+    if name == "minima_sp_lg":
+        from cma.matchers import MinimaMatcher
+        return MinimaMatcher(variant="superpoint_lightglue", device=device)
     raise ValueError(f"unknown backbone: {name}")
 
 

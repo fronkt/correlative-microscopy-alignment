@@ -3,6 +3,66 @@
 Track in this file. Check items off as completed.
 Source docs: `docs/context.md`, `docs/research_plan.md`, `docs/task_plan.md`.
 
+## IMMI Unified Paper — Label-Free Quality Control & Shortcut Artifacts (planned 2026-11-28, target branch `immi-qc` from `triage-ext`)
+
+**Target venue:** *Integrating Materials and Manufacturing Innovation* (IMMI, Springer Nature, Journal ID 40192, Editorial Manager `editorialmanager.com/immj`).
+- **Article type:** Technical Article (up to 8,000 words; American English; single-anonymous review; 150–250 word abstract with no citations/undefined abbreviations; 4–6 keywords; numbered `[1]` Springer Basic references; Data Availability Statement + AI disclosure; hybrid — free subscription route or Purdue BTAA–Springer hybrid OA if eligible).
+- **Clean boundary vs `MAM-26-277` (M&M, under review):** `MAM-26-277` covers FOV mismatch and image tiling. This paper covers **label-free failure detection / selective automation**, **burned-in instrument data-bar shortcut locks that defeat geometric and confidence-based verifiers**, and **calibrated out-of-distribution transfer**. Zero figure/table overlap; cite `MAM-26-277` clearly.
+- **Unification (now unencumbered):** CJSJ did not advance (2026-10-30), so the 187-pair / 15-candidate label-free triage study (`cjsj-tta`, `results/triage/candidates.csv`) merges cleanly with Arm 1 (`results/arm1/arm1.csv`) and Arm 2 (`results/arm2/candidates.csv`), plus **Arm 3** below to close the *J. Microscopy* and Durmaz 2026 (*Front. Mater.* 13:1815017) gaps.
+
+### Scientific Spec & Pre-Registered Arm 3 Design (freeze & commit BEFORE any GPU run)
+**Working title:** *Label-Free Quality Control for Foundation-Model Correlative Microscopy Registration: Failure Detectors, Burned-In Data-Bar Shortcut Locks, and Cross-Laboratory Transfer*
+
+**What is already complete and verified ($0 compute):**
+- **Part 1 (CJSJ baseline, 187 pairs × 25 configs):** $S_1$ AUROC 0.85 (20 px) / 0.90 (10 px) / 0.93 (8 px); RoMa 0.94; AURC 0.54 vs 0.76 random; top-25% triage 24% → 57%; $S_2$/$S_3$/seed-disagreement $D$/per-pair selection negative results; cross-group transfer crash (precision 71% → 31%, 42/42 held-out false accepts in MoTaTiZrHf STEM).
+- **Part 2 (Arm 1 causal crop, 708 runs):** Cropping burned-in bottom bars drops near-identity locks 110 → 0 ($p = 7.7\times10^{-34}$), lifts MA-RoMa SR@20 6/67 → 16/67 ($p = 0.006$), cuts false accepts 42 → 14 ($p = 1.2\times10^{-7}$); sham crop 8.8% ($p = 0.45$); Ti3AlC2 bar-free TEM control 12/12; 360/360 exact reproduction.
+- **Part 3 (Arm 2 external materials transfer, 95 pairs built / 55 gate-passing):** Unretuned $S_1 \ge 0.1711$ gives AUROC 0.983 `[0.950, 1.000]`, accepted SR +10.1 pp `[+2.8, +20.8]`; cross-modal P subset (14 pairs) AUROC 0.959; optical–BSE exclusion & NIST BSE ceiling transparently scoped.
+
+**Arm 3 — New Pre-Registered Experiments (closes generality, confound, detector-taxonomy, and calibration gaps):**
+- **3A. Multi-matcher generality & 3-way bar ablation (`kept` / `cropped` / `inpainted`):**
+  - 4 distinct matcher families: `MA-RoMa` (cross-modal dense DINOv2), `MA-ELoFTR` (cross-modal semi-dense transformer), `RoMa v2` (DINOv3 dense matcher, `Parskatt/romav2`), and `MINIMA` (CVPR modality-invariant matcher, e.g. `minima_loftr` or `minima_roma`; exact working checkpoint pinned during Phase 1 local smoke before prereg freeze).
+  - Treatments on the 67 overlay pairs + 20 sham pairs: `kept` (raw), `cropped` (`cma.overlay` union rule), `inpainted` (exact image dimensions preserved via OpenCV Telea inpainting / mirrored interior band so aspect-ratio/scale changes cannot explain the effect).
+- **3B. Synthetic data-bar injection control (breaks the TEM = overlay confound):**
+  - Take 30 bar-free AmalgaMatch pairs (stratified across non-TEM groups where matchers currently succeed) and burn a realistic synthetic STEM/SEM instrument data bar (bottom 8.6% height, matching Arm 1's `SHAM_FRAC`) into both images.
+  - Pre-registered test: synthetic bar injection induces near-identity locks, degrades SR@20, and causes confident false accepts under $S_1$, cycle consistency, and equivariance — establishing a full causal double-dissociation independent of TEM contrast.
+- **3C. 6-detector failure-detection benchmark & spatial guard (all 187 AmalgaMatch pairs + 55 Arm 2 external pairs × 4 matchers):**
+  - Store lightweight correspondence summary stats (and compressed inlier coordinates) on every run — never lose match positions again.
+  - Evaluate 6 label-free detectors:
+    1. Retained-inlier fraction $S_1 = N_{\mathrm{in}} / N_{\mathrm{match}}$ (Durmaz 2026 baseline)
+    2. Mean correspondence certainty / confidence ($\bar{c}_{\mathrm{in}}$ and $\bar{c}_{\mathrm{all}}$)
+    3. MAGSAC++ geometric fit quality ($-\bar{r}_{\mathrm{in}}$ mean inlier residual and BIC score)
+    4. Forward–backward cycle consistency $C_{\mathrm{fb}} = -\mathrm{dist}(H_{BA} H_{AB}, I)$
+    5. Transformation-equivariance consistency $E_T$ (Tian et al. 2025, arXiv:2509.23355: 90°/shift perturbation on target)
+    6. Spatial inlier spread & border-concentration diagnostics (`hull_area_frac`, `border_inlier_frac`, and composite `S1_spatial = S1 * hull_area_frac` / overlay-gated $S_1$)
+  - **Key hypothesis:** Detectors 1–5 are *all* fooled by burned-in data bars (high confidence, high $S_1$, low residual, near-zero cycle error, near-zero equivariance error because the bar transforms with the image), whereas spatial inlier spread + automated overlay stripping catch/prevent the shortcut lock.
+- **3D. Calibrated selective automation (leave-one-group-out risk control):**
+  - Risk-coverage curves (AURC) and upper-confidence-bound selective risk control (target failure rate $\alpha \in \{0.05, 0.10\}$) evaluated via leave-one-group-out on AmalgaMatch (pre- and post-overlay stripping) and transferred unchanged to Arm 2 (reporting cross-modal 14 pairs and NIST BSE 41 pairs both pooled and separated).
+
+### Execution Checklist
+- [x] **Phase 0 (Sign-off & Branch):** Frank approves scope (Full Arm 3), compute backend (AWS `g6e.xlarge`), and external-set choice (55 Arm 2 + 3 visually verified Ånes NTNU EBSD–BSE = 58 pairs); fork clean branch `immi-qc` from `triage-ext` (`C:\Users\frank\Documents\cma-immi`).
+- [x] **Phase 1 (Tooling & Local Smoke, CPU):**
+  - [x] Add `inpaint_overlay()` and `inject_synthetic_bar()` to `src/cma/overlay.py` + unit tests (visually inspected on real MoTaTiZrHf STEM & CoNi SEM pairs).
+  - [x] Add `src/cma/detectors.py` implementing all 6 failure detectors (`S1`, certainty, MAGSAC++ residual/BIC, cycle consistency, exact `rot90` equivariance, spatial spread/border guard) + Clopper–Pearson LOGO selective risk control + unit tests.
+  - [x] Add `src/cma/matchers/vismatch_wrappers.py` (`RoMaV2Matcher`, `MinimaMatcher` for `roma`/`loftr`/`superpoint_lightglue`) and register in `make_matcher`.
+  - [x] Build resumable `scripts/run_arm3.py`, external pool builder `scripts/arm3_build_external.py` (`arm3_external.tar.gz`, 58 pairs, sha256 verified), confirmatory `scripts/analyze_arm3.py`, and AWS L40S launcher `scripts/aws_arm3_launch.py`.
+  - [x] Full pytest suite (143 passed, 0 failed) + CPU SIFT smoke test across all 5 jobs (`16/16` rows, resumability + compressed NPZ verified; synthetic-bar lock reproduced live on `AF9628`).
+- [x] **Phase 2 (Pre-Registration Freeze):**
+  - [x] Write `prereg/arm3_immi_qc.md` fixing pair lists (`187` AmalgaMatch, `67` overlay, `20` sham, `28` truly bar-free non-TEM synthetic-bar, `58` external), 6 matchers, directional hypotheses, Holm corrections, and scene/cluster bootstrap rules.
+  - [x] Commit + push `prereg/arm3_immi_qc.md` and frozen Phase 1 code BEFORE launching GPU runs (commit hash = timestamp).
+- [ ] **Phase 3 (GPU Execution & Teardown):**
+  - [ ] Launch Arm 3 on approved GPU backend (~4–6 GPU-h) with auto-stop/self-terminate watchdog; verify all expected rows present; pull results + verify MD5/row counts; confirm 0 running instances/leftover SGs.
+- [ ] **Phase 4 (Confirmatory Analysis & Verification):**
+  - [ ] Run `scripts/analyze_arm3.py` → `results/arm3/arm3_summary.json` + `arm3_report.md` (strictly following prereg; any exploratory follow-up labelled separately).
+  - [ ] Build unified single-source-of-truth ledger `scripts/immi_numbers.py` recomputing EVERY number across CJSJ + Arm 1 + Arm 2 + Arm 3 from raw CSVs.
+- [ ] **Phase 5 (IMMI Manuscript, Figures & Adversarial Review):**
+  - [ ] Generate publication figures (vector PDF + 600-dpi PNG/TIFF, `pdf.fonttype=42` everywhere per `tasks/lessons.md`, accessible to materials microscopists): (1) unified QC + shortcut-lock mechanism schematic with real STEM & synthetic-bar examples; (2) 6-detector comparison & bar-fooling breakdown across 4 matchers; (3) controlled `kept`/`cropped`/`inpainted` + synthetic-bar double-dissociation; (4) leave-one-group-out risk-coverage & selective risk control; (5) external cross-lab transfer (AmalgaMatch → DefDAP/refodat/NIST).
+  - [ ] Draft IMMI Technical Article in `paper/immi/manuscript.md` (≤6,500 words, tutorial/accessible prose for materials scientists addressing *M&M* & *J. Microscopy* readability feedback; American English; 150–250 word abstract; 4–6 keywords; verified `[1]` Springer Basic refs incl. Durmaz 2026 *Sci. Data* & *Front. Mater.*, Tian 2025, Weyand 2015, `MAM-26-277`; Data Availability + Zenodo DOI + Frank's AI statement).
+  - [ ] Run automated parity gate `scripts/verify_immi.py` (every prose/table/figure number asserted vs `immi_numbers.json`, citation check, zero overlap check vs `MAM-26-277`).
+  - [ ] Run blind multi-model review (`tribunal` / ARIS loop) + readability audit for non-CV materials scientists; apply fixes.
+  - [ ] Build final IMMI submission package (`paper/immi/submission/`: clean `.docx` + figures + cover letter + Zenodo deposit draft) for Frank to submit at `editorialmanager.com/immj`.
+
+---
+
 ## Triage extension — follow-up paper (opened 2026-09-29, branch `triage-ext`, worktree `cma-triage-ext`)
 
 **Status (2026-09-29): Phase A is DONE, and the findings are in `results/phaseA/synthesis.md`.**

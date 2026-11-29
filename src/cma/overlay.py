@@ -327,3 +327,153 @@ def uncrop_homography(H_crop: np.ndarray, rule: CropRule | None) -> np.ndarray:
         return H
     (sx, sy), (tx, ty) = rule.offset_src, rule.offset_tgt
     return _translate(sx, sy) @ H @ _translate(-tx, -ty)
+
+
+# -------------------------------------------------------------------------------- Arm-3 inpaint & synthetic bar
+
+
+def _inpaint_band(img: np.ndarray, side: str, k: int, seed: int) -> np.ndarray:
+    """Replace `k` rows on `side` ('bottom' | 'top') with interior-matched stochastic texture.
+
+    Preserves exact (H, W[, C]) dimensions and dtype while removing burned-in text without
+    introducing vertical extrapolation streaks or a sharp shared horizontal edge.
+    """
+    arr = np.asarray(img)
+    if k <= 0:
+        return arr.copy()
+    is_u8 = arr.dtype == np.uint8
+    f = arr.astype(np.float32) / 255.0 if is_u8 else arr.astype(np.float32).copy()
+    h, w = f.shape[:2]
+    k = min(int(k), h - 1)
+    if k <= 0:
+        return arr.copy()
+
+    adj = f[max(0, h - 2 * k) : h - k] if side == "bottom" else f[k : min(h, 2 * k)]
+    rng = np.random.default_rng(int(seed))
+    z = rng.standard_normal((k, w)).astype(np.float32)
+    z = cv2.GaussianBlur(z, (3, 3), 0.8)
+    z = (z - float(z.mean())) / (float(z.std()) + 1e-6)
+
+    if f.ndim == 2:
+        mu = float(adj.mean())
+        sd = max(float(adj.std()), 0.015)
+        band = np.clip(mu + sd * z, 0.0, 1.0)
+        edge_row = adj[-1:] if side == "bottom" else adj[:1]
+        edge_smooth = cv2.GaussianBlur(edge_row, (31, 1), 0.0)
+    else:
+        c = f.shape[2]
+        mu = adj.reshape(-1, c).mean(axis=0)
+        sd = np.maximum(adj.reshape(-1, c).std(axis=0), 0.015)
+        band = np.clip(mu[None, None, :] + sd[None, None, :] * z[..., None], 0.0, 1.0)
+        edge_row = adj[-1:] if side == "bottom" else adj[:1]
+        edge_smooth = cv2.GaussianBlur(edge_row, (31, 1), 0.0)
+
+    # Smooth cosine feather at the interior boundary (<= 6 px) to remove any sharp step edge.
+    feather = min(6, max(2, k // 12))
+    t = np.linspace(0.0, 1.0, feather, dtype=np.float32)
+    alpha = 0.5 * (1.0 - np.cos(np.pi * t))  # 0 at seam -> 1 into band
+    if f.ndim == 3:
+        alpha = alpha[:, None, None]
+    else:
+        alpha = alpha[:, None]
+
+    out = f.copy()
+    if side == "bottom":
+        band[:feather] = (1.0 - alpha) * edge_smooth + alpha * band[:feather]
+        out[h - k :] = band
+    else:
+        rev_a = alpha[::-1]
+        band[-feather:] = (1.0 - rev_a) * edge_smooth + rev_a * band[-feather:]
+        out[:k] = band
+
+    if is_u8:
+        return np.clip(np.round(out * 255.0), 0, 255).astype(np.uint8)
+    return out.astype(arr.dtype)
+
+
+def inpaint_overlay(
+    src: np.ndarray, tgt: np.ndarray, rule: CropRule | None, seed: int = 0
+) -> tuple[np.ndarray, np.ndarray]:
+    """Inpaint the detected overlay band on both images with independent stochastic texture.
+
+    Unlike `crop_overlay`, image shapes (and pixel coordinate frames) are strictly unchanged,
+    controlling for aspect-ratio or resize effects. Independent RNG seeds guarantee zero
+    cross-image correlation inside the filled strip.
+    """
+    if rule is None:
+        return src, tgt
+    seed_s = (int(seed) * 2654435761 + 104729) & 0xFFFFFFFF
+    seed_t = (int(seed) * 2654435761 + 224737) & 0xFFFFFFFF
+    return (
+        _inpaint_band(src, rule.side, rule.rows_src, seed_s),
+        _inpaint_band(tgt, rule.side, rule.rows_tgt, seed_t),
+    )
+
+
+def _render_velox_bar_canvas(canvas_h: int = 144, canvas_w: int = 2048) -> np.ndarray:
+    """Render a realistic two-line Thermo Fisher / Velox-style instrument metadata bar (uint8)."""
+    bar = np.full((canvas_h, canvas_w), 86, dtype=np.uint8)
+    # Subtle top hairline divider + vertical cell dividers matching real STEM exports
+    bar[0:2, :] = 140
+    cols = [
+        (0, 210, "Size", "2048"),
+        (210, 460, "Dwell", "10.0 us"),
+        (460, 690, "HV", "200 kV"),
+        (690, 1020, "WD", "10.2 mm"),
+        (1020, 1340, "Det", "ETD-SE"),
+        (1340, 1520, "Spot", "5.0"),
+    ]
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    for x0, x1, top_txt, bot_txt in cols:
+        if x0 > 0:
+            cv2.line(bar, (x0, 8), (x0, canvas_h - 8), 175, 2)
+        cv2.putText(bar, top_txt, (x0 + 18, 56), font, 1.35, 245, 3, cv2.LINE_AA)
+        cv2.putText(bar, bot_txt, (x0 + 18, 118), font, 1.35, 245, 4, cv2.LINE_AA)
+    # Rightmost scale-bar cell
+    sx0 = 1520
+    cv2.line(bar, (sx0, 8), (sx0, canvas_h - 8), 175, 2)
+    cv2.putText(bar, "500 nm", (sx0 + 48, 54), font, 1.35, 245, 3, cv2.LINE_AA)
+    cv2.rectangle(bar, (sx0 + 48, 70), (canvas_w - 40, 80), 248, -1)
+    cv2.putText(bar, "DF4  2500x", (sx0 + 48, 124), font, 1.25, 245, 3, cv2.LINE_AA)
+    return bar
+
+
+_VELOX_CANVAS: np.ndarray | None = None
+
+
+def inject_synthetic_bar(
+    img: np.ndarray, bar_frac: float = 0.066, style: str = "velox"
+) -> tuple[np.ndarray, int]:
+    """Append a realistic burned-in microscopy metadata bar below `img`.
+
+    Appending (rather than overwriting) matches Thermo Fisher / Velox TIFF exports (e.g.
+    2192 x 2048 = 2048 micrograph + 144 bar) and leaves every micrograph pixel and GT
+    keypoint coordinate strictly untouched.
+
+    Returns (img_with_bar, bar_h) preserving input dtype and channel layout.
+    """
+    global _VELOX_CANVAS
+    if style != "velox":
+        raise ValueError(f"unsupported synthetic bar style: {style!r}")
+    arr = np.asarray(img)
+    h, w = arr.shape[:2]
+    # Choose bar height so bar_h / (h + bar_h) ~= bar_frac, with a minimum readable height
+    bar_h = max(32, int(round(bar_frac / (1.0 - bar_frac) * h)))
+    if _VELOX_CANVAS is None:
+        _VELOX_CANVAS = _render_velox_bar_canvas()
+    interp = cv2.INTER_AREA if (bar_h < _VELOX_CANVAS.shape[0] or w < _VELOX_CANVAS.shape[1]) else cv2.INTER_LINEAR
+    bar_u8 = cv2.resize(_VELOX_CANVAS, (w, bar_h), interpolation=interp)
+    # Keep glyph contrast crisp after downsampling so text remains sharp at small image sizes
+    if bar_h < 60:
+        fg = bar_u8 > 125
+        bar_u8 = np.where(fg, np.maximum(bar_u8, 220), np.minimum(bar_u8, 88)).astype(np.uint8)
+
+    if arr.dtype == np.uint8:
+        bar_typed = bar_u8
+    else:
+        bar_typed = (bar_u8.astype(np.float32) / 255.0).astype(arr.dtype)
+
+    if arr.ndim == 3:
+        bar_typed = np.repeat(bar_typed[..., None], arr.shape[2], axis=2)
+
+    return np.concatenate([arr, bar_typed], axis=0), int(bar_h)
