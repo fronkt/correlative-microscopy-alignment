@@ -778,10 +778,18 @@ def main() -> None:
                     row.update(h_s_eff=src_eff.shape[0], w_s_eff=src_eff.shape[1], h_t_eff=tgt_eff.shape[0], w_t_eff=tgt_eff.shape[1])
                     seed_everything(pair_seed(0, f"4d|{pid}|{treat}"))
                     t0 = time.perf_counter()
-                    reg = register_v2(src_eff, tgt_eff, matcher, ransac_threshold_px=RANSAC_PX)
+                    reg = register_v2(
+                        src_eff, tgt_eff, matcher, pair.scale_ratio, ransac_threshold_px=RANSAC_PX
+                    )
                     dt = time.perf_counter() - t0
                     est = reg.transform
-                    corr = reg.correspondences
+                    from cma.matchers.base import Correspondences
+
+                    corr = Correspondences(
+                        a_xy=reg.src_xy,
+                        b_xy=reg.tgt_xy,
+                        confidence=np.full(len(reg.src_xy), np.nan, dtype=np.float64),
+                    )
                     mu_ed, med_ed = _eval_err(est.as_3x3(), pair, uncrop_r)
                     met = _extract_metrics_for_fit(corr, est, src_eff.shape[0], src_eff.shape[1], tgt_eff.shape[0], tgt_eff.shape[1])
                     diag_s = math.hypot(pair.source.shape[0], pair.source.shape[1])
