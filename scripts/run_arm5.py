@@ -389,7 +389,7 @@ def main() -> None:
     am_loader = ext_loader = None
     if "5c" in mods or "5e" in mods:
         am_loader = AmalgaMatchLoader(args.amalgamatch_root)
-        ext_loader = MaterialsPoolLoader(args.external_root / "manifest.csv")
+        ext_loader = MaterialsPoolLoader(args.external_root)
         am_by_id = {r.pair_id: r for r in am_loader.records}
         ext_by_id = {r.pair_id: r for r in ext_loader.records}
 
