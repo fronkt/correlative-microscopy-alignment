@@ -556,7 +556,7 @@ def main() -> None:
             if (LOCAL_RES / f"arm6_{bb}_{suf}.csv").is_file()
         ]
         if seed_csvs:
-            ssh_quick(ip, "mkdir -p /home/ubuntu/arm6-out/csv")
+            ssh_stream(ip, "mkdir -p /home/ubuntu/arm6-out/csv")
             for p_csv in seed_csvs:
                 subprocess.run(["scp", *SSH_OPTS, str(p_csv), f"ubuntu@{ip}:/home/ubuntu/arm6-out/csv/{p_csv.name}"], check=True)
             log(f"Seeded {len(seed_csvs)} existing local CSVs onto remote box for resume")
