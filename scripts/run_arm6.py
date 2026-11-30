@@ -55,11 +55,14 @@ from cma.estimators.consensus import fit_all_models  # noqa: E402
 from cma.matchers.base import Correspondences  # noqa: E402
 from cma.materials_pool import MaterialsPoolLoader  # noqa: E402
 from cma.metrics import registration_metrics  # noqa: E402
+from collections import OrderedDict
+import gc
 from cma.overlay import (  # noqa: E402
     CropRule,
     crop_overlay,
     inject_overlay,
     inpaint_overlay,
+    read_gray_u8,
     uncrop_homography,
 )
 from cma.triage import pair_seed, project, seed_everything  # noqa: E402
@@ -570,17 +573,23 @@ def main() -> None:
         ext_loader = MaterialsPoolLoader(args.external_root)
         am_by_id = {r.pair_id: r for r in am_loader.records}
         ext_by_id = {r.pair_id: r for r in ext_loader.records}
-        am_cache = {}
-        ext_cache = {}
+        am_cache: OrderedDict[str, object] = OrderedDict()
+        ext_cache: OrderedDict[str, object] = OrderedDict()
+        MAX_PAIR_CACHE = 2
 
         def get_pair(ds: str, pid: str):
-            if ds == "amalgamatch":
-                if pid not in am_cache:
-                    am_cache[pid] = am_loader.load_pair(am_by_id[pid])
-                return am_cache[pid]
-            if pid not in ext_cache:
-                ext_cache[pid] = ext_loader.load_pair(ext_by_id[pid])
-            return ext_cache[pid]
+            cache = am_cache if ds == "amalgamatch" else ext_cache
+            if pid in cache:
+                cache.move_to_end(pid)
+                return cache[pid]
+            loader = am_loader if ds == "amalgamatch" else ext_loader
+            rec_map = am_by_id if ds == "amalgamatch" else ext_by_id
+            while len(cache) >= MAX_PAIR_CACHE:
+                cache.popitem(last=False)
+                gc.collect()
+            val = loader.load_pair(rec_map[pid])
+            cache[pid] = val
+            return val
 
     # =========================================================================
     # 6C_SYNTH_E2E: 40-pair synthetic suite under LIVE deployed ocr_hybrid_crop,
@@ -688,7 +697,7 @@ def main() -> None:
     if "6d_am_blind_e2e" in mods or "6e_5seed_tau" in mods:
         print(f"[arm6] Computing deployed OCR-hybrid routing on AmalgaMatch ({len(am_loader.records[:lim])} pairs)...", flush=True)
         path_ocr_cache: dict[str, object] = {}
-        for rec in am_loader.records[:lim]:
+        for idx_r, rec in enumerate(am_loader.records[:lim], 1):
             sp, tp = str(rec.source_path), str(rec.target_path)
             ck_p = f"6d_am|{rec.pair_id}|hyb"
             if ck_p in ocr_cache:
@@ -696,11 +705,14 @@ def main() -> None:
                 rule = CropRule("overlay_ocr", c["side"], int(c["rs"]), int(c["rt"])) if c["side"] else None
                 am_ocr_rules[rec.pair_id] = (rule, int(c["ds"]), int(c["dt"]), str(c["m"]))
                 continue
-            pair = get_pair("amalgamatch", rec.pair_id)
             if sp not in path_ocr_cache:
-                path_ocr_cache[sp] = detect_ocr_hybrid(_to_u8(pair.source))
+                g_s = read_gray_u8(Path(sp))
+                path_ocr_cache[sp] = detect_ocr_hybrid(g_s)
+                del g_s
             if tp not in path_ocr_cache:
-                path_ocr_cache[tp] = detect_ocr_hybrid(_to_u8(pair.target))
+                g_t = read_gray_u8(Path(tp))
+                path_ocr_cache[tp] = detect_ocr_hybrid(g_t)
+                del g_t
             rs, rt = path_ocr_cache[sp], path_ocr_cache[tp]
             det_s, det_t = int(rs.detected), int(rt.detected)
             m_str = f"{rs.mode}|{rt.mode}"
@@ -715,8 +727,12 @@ def main() -> None:
             ocr_cache[ck_p] = dict(
                 side=rule.side if rule else "", rs=int(rule.rows_src) if rule else 0,
                 rt=int(rule.rows_tgt) if rule else 0, ds=det_s, dt=det_t, m=m_str,
+                ms_s=round(float(rs.runtime_ms), 1), ms_t=round(float(rt.runtime_ms), 1),
             )
             am_ocr_rules[rec.pair_id] = (rule, det_s, det_t, m_str)
+            if idx_r % 30 == 0:
+                _save_ocr_cache(ocr_cache_path, ocr_cache)
+                gc.collect()
         _save_ocr_cache(ocr_cache_path, ocr_cache)
 
     if "6d_am_blind_e2e" in mods:
