@@ -1,0 +1,243 @@
+{
+  "by_category": {
+    "ext58_clean__bar_free": {
+      "n": 110,
+      "v1_any": 18,
+      "v2_band": 3,
+      "v2_any": 7,
+      "hdr_flag": 0,
+      "ocr_det": 0,
+      "hybrid": 7
+    },
+    "holdout__bar_free": {
+      "n": 31,
+      "v1_any": 0,
+      "v2_band": 0,
+      "v2_any": 0,
+      "hdr_flag": 0,
+      "ocr_det": 0,
+      "hybrid": 0
+    },
+    "holdout__corner_box": {
+      "n": 6,
+      "v1_any": 6,
+      "v2_band": 0,
+      "v2_any": 6,
+      "hdr_flag": 0,
+      "ocr_det": 6,
+      "hybrid": 6
+    },
+    "holdout__opaque_banner": {
+      "n": 113,
+      "v1_any": 113,
+      "v2_band": 112,
+      "v2_any": 113,
+      "hdr_flag": 0,
+      "ocr_det": 113,
+      "hybrid": 113
+    },
+    "holdout__transparent_overlay": {
+      "n": 38,
+      "v1_any": 20,
+      "v2_band": 0,
+      "v2_any": 20,
+      "hdr_flag": 0,
+      "ocr_det": 36,
+      "hybrid": 36
+    }
+  },
+  "by_vendor": {
+    "ext58_clean__Ext58_A": {
+      "corpus": "ext58_clean",
+      "category": "bar_free",
+      "n": 22,
+      "v1_any": 2,
+      "v2_band": 0,
+      "v2_any": 2,
+      "hdr_flag": 0,
+      "ocr_det": 0,
+      "hybrid": 2,
+      "v2_med_abs_h_err_px": null
+    },
+    "ext58_clean__Ext58_D": {
+      "corpus": "ext58_clean",
+      "category": "bar_free",
+      "n": 6,
+      "v1_any": 0,
+      "v2_band": 0,
+      "v2_any": 0,
+      "hdr_flag": 0,
+      "ocr_det": 0,
+      "hybrid": 0,
+      "v2_med_abs_h_err_px": null
+    },
+    "ext58_clean__Ext58_NIST": {
+      "corpus": "ext58_clean",
+      "category": "bar_free",
+      "n": 82,
+      "v1_any": 16,
+      "v2_band": 3,
+      "v2_any": 5,
+      "hdr_flag": 0,
+      "ocr_det": 0,
+      "hybrid": 5,
+      "v2_med_abs_h_err_px": null
+    },
+    "holdout__JEOL_Clean": {
+      "corpus": "holdout",
+      "category": "bar_free",
+      "n": 9,
+      "v1_any": 0,
+      "v2_band": 0,
+      "v2_any": 0,
+      "hdr_flag": 0,
+      "ocr_det": 0,
+      "hybrid": 0,
+      "v2_med_abs_h_err_px": null
+    },
+    "holdout__Optical_Clean": {
+      "corpus": "holdout",
+      "category": "bar_free",
+      "n": 20,
+      "v1_any": 0,
+      "v2_band": 0,
+      "v2_any": 0,
+      "hdr_flag": 0,
+      "ocr_det": 0,
+      "hybrid": 0,
+      "v2_med_abs_h_err_px": null
+    },
+    "holdout__TESCAN_Clean": {
+      "corpus": "holdout",
+      "category": "bar_free",
+      "n": 2,
+      "v1_any": 0,
+      "v2_band": 0,
+      "v2_any": 0,
+      "hdr_flag": 0,
+      "ocr_det": 0,
+      "hybrid": 0,
+      "v2_med_abs_h_err_px": null
+    },
+    "holdout__CornerBox_ScaleBar": {
+      "corpus": "holdout",
+      "category": "corner_box",
+      "n": 6,
+      "v1_any": 6,
+      "v2_band": 0,
+      "v2_any": 6,
+      "hdr_flag": 0,
+      "ocr_det": 6,
+      "hybrid": 6,
+      "v2_med_abs_h_err_px": null
+    },
+    "holdout__Hitachi_SolidBar": {
+      "corpus": "holdout",
+      "category": "opaque_banner",
+      "n": 1,
+      "v1_any": 1,
+      "v2_band": 0,
+      "v2_any": 1,
+      "hdr_flag": 0,
+      "ocr_det": 1,
+      "hybrid": 1,
+      "v2_med_abs_h_err_px": null
+    },
+    "holdout__JEOL_SolidBar": {
+      "corpus": "holdout",
+      "category": "opaque_banner",
+      "n": 1,
+      "v1_any": 1,
+      "v2_band": 1,
+      "v2_any": 1,
+      "hdr_flag": 0,
+      "ocr_det": 1,
+      "hybrid": 1,
+      "v2_med_abs_h_err_px": 0.0
+    },
+    "holdout__TESCAN_LYRA3": {
+      "corpus": "holdout",
+      "category": "opaque_banner",
+      "n": 14,
+      "v1_any": 14,
+      "v2_band": 14,
+      "v2_any": 14,
+      "hdr_flag": 0,
+      "ocr_det": 14,
+      "hybrid": 14,
+      "v2_med_abs_h_err_px": 0.0
+    },
+    "holdout__TESCAN_Vega_4line": {
+      "corpus": "holdout",
+      "category": "opaque_banner",
+      "n": 5,
+      "v1_any": 5,
+      "v2_band": 5,
+      "v2_any": 5,
+      "hdr_flag": 0,
+      "ocr_det": 5,
+      "hybrid": 5,
+      "v2_med_abs_h_err_px": 29.0
+    },
+    "holdout__Zeiss_Crossbeam": {
+      "corpus": "holdout",
+      "category": "opaque_banner",
+      "n": 16,
+      "v1_any": 16,
+      "v2_band": 16,
+      "v2_any": 16,
+      "hdr_flag": 0,
+      "ocr_det": 16,
+      "hybrid": 16,
+      "v2_med_abs_h_err_px": 0.0
+    },
+    "holdout__Zeiss_Gemini360": {
+      "corpus": "holdout",
+      "category": "opaque_banner",
+      "n": 44,
+      "v1_any": 44,
+      "v2_band": 44,
+      "v2_any": 44,
+      "hdr_flag": 0,
+      "ocr_det": 44,
+      "hybrid": 44,
+      "v2_med_abs_h_err_px": 0.0
+    },
+    "holdout__Zeiss_SUPRA": {
+      "corpus": "holdout",
+      "category": "opaque_banner",
+      "n": 32,
+      "v1_any": 32,
+      "v2_band": 32,
+      "v2_any": 32,
+      "hdr_flag": 0,
+      "ocr_det": 32,
+      "hybrid": 32,
+      "v2_med_abs_h_err_px": 0.0
+    },
+    "holdout__Hitachi_Transparent": {
+      "corpus": "holdout",
+      "category": "transparent_overlay",
+      "n": 3,
+      "v1_any": 0,
+      "v2_band": 0,
+      "v2_any": 0,
+      "hdr_flag": 0,
+      "ocr_det": 3,
+      "hybrid": 3,
+      "v2_med_abs_h_err_px": null
+    },
+    "holdout__JEOL_Transparent": {
+      "corpus": "holdout",
+      "category": "transparent_overlay",
+      "n": 35,
+      "v1_any": 20,
+      "v2_band": 0,
+      "v2_any": 20,
+      "hdr_flag": 0,
+      "ocr_det": 33,
+      "hybrid": 33,
+      "v2_med_abs_h_err_px": null
+    }
+  }
+}

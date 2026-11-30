@@ -1,0 +1,284 @@
+{
+  "Manchester_Zr4": {
+    "shape": [
+      854,
+      1075
+    ],
+    "step_um": 0.1,
+    "indexed_frac": 0.9977,
+    "phase_counts": {
+      "0": 2148,
+      "1": 769597,
+      "2": 142523,
+      "3": 3782
+    },
+    "curve": [
+      {
+        "shift_um": 0.0,
+        "shift_ebsd_px": 0.0,
+        "same_grain_frac": 1.0,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 0.2,
+        "shift_ebsd_px": 2.0,
+        "same_grain_frac": 0.8933,
+        "same_phase_frac": 0.9306
+      },
+      {
+        "shift_um": 0.5,
+        "shift_ebsd_px": 5.0,
+        "same_grain_frac": 0.7701,
+        "same_phase_frac": 0.8536
+      },
+      {
+        "shift_um": 1.0,
+        "shift_ebsd_px": 10.0,
+        "same_grain_frac": 0.6909,
+        "same_phase_frac": 0.8228
+      },
+      {
+        "shift_um": 1.37,
+        "shift_ebsd_px": 13.7,
+        "same_grain_frac": 0.6381,
+        "same_phase_frac": 0.8098
+      },
+      {
+        "shift_um": 2.0,
+        "shift_ebsd_px": 20.0,
+        "same_grain_frac": 0.5729,
+        "same_phase_frac": 0.7978
+      },
+      {
+        "shift_um": 3.31,
+        "shift_ebsd_px": 33.1,
+        "same_grain_frac": 0.446,
+        "same_phase_frac": 0.7785
+      },
+      {
+        "shift_um": 5.0,
+        "shift_ebsd_px": 50.0,
+        "same_grain_frac": 0.3101,
+        "same_phase_frac": 0.7608
+      },
+      {
+        "shift_um": 10.0,
+        "shift_ebsd_px": 100.0,
+        "same_grain_frac": 0.0827,
+        "same_phase_frac": 0.7343
+      },
+      {
+        "shift_um": 15.0,
+        "shift_ebsd_px": 150.0,
+        "same_grain_frac": 0.0172,
+        "same_phase_frac": 0.7258
+      },
+      {
+        "shift_um": 20.0,
+        "shift_ebsd_px": 200.0,
+        "same_grain_frac": 0.0042,
+        "same_phase_frac": 0.7132
+      },
+      {
+        "shift_um": 30.0,
+        "shift_ebsd_px": 300.0,
+        "same_grain_frac": 0.0002,
+        "same_phase_frac": 0.6979
+      },
+      {
+        "shift_um": 50.0,
+        "shift_ebsd_px": 500.0,
+        "same_grain_frac": 0.0,
+        "same_phase_frac": 0.699
+      }
+    ]
+  },
+  "NIST_IN718_s100": {
+    "shape": [
+      750,
+      750
+    ],
+    "step_um": 1.0,
+    "indexed_frac": 1.0,
+    "curve": [
+      {
+        "shift_um": 0.0,
+        "shift_ebsd_px": 0.0,
+        "same_grain_frac": 1.0,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 1.0,
+        "shift_ebsd_px": 1.0,
+        "same_grain_frac": 0.7935,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 2.0,
+        "shift_ebsd_px": 2.0,
+        "same_grain_frac": 0.7176,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 3.0,
+        "shift_ebsd_px": 3.0,
+        "same_grain_frac": 0.5589,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 5.0,
+        "shift_ebsd_px": 5.0,
+        "same_grain_frac": 0.3418,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 10.0,
+        "shift_ebsd_px": 10.0,
+        "same_grain_frac": 0.1398,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 13.7,
+        "shift_ebsd_px": 13.7,
+        "same_grain_frac": 0.0638,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 17.1,
+        "shift_ebsd_px": 17.1,
+        "same_grain_frac": 0.0363,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 19.8,
+        "shift_ebsd_px": 19.8,
+        "same_grain_frac": 0.0209,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 25.0,
+        "shift_ebsd_px": 25.0,
+        "same_grain_frac": 0.0076,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 40.0,
+        "shift_ebsd_px": 40.0,
+        "same_grain_frac": 0.0014,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 60.0,
+        "shift_ebsd_px": 60.0,
+        "same_grain_frac": 0.0009,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 100.0,
+        "shift_ebsd_px": 100.0,
+        "same_grain_frac": 0.0011,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 150.0,
+        "shift_ebsd_px": 150.0,
+        "same_grain_frac": 0.001,
+        "same_phase_frac": 1.0
+      }
+    ]
+  },
+  "NIST_IN625_s200": {
+    "shape": [
+      750,
+      750
+    ],
+    "step_um": 1.0,
+    "indexed_frac": 1.0,
+    "curve": [
+      {
+        "shift_um": 0.0,
+        "shift_ebsd_px": 0.0,
+        "same_grain_frac": 1.0,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 1.0,
+        "shift_ebsd_px": 1.0,
+        "same_grain_frac": 0.8481,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 2.0,
+        "shift_ebsd_px": 2.0,
+        "same_grain_frac": 0.7933,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 3.0,
+        "shift_ebsd_px": 3.0,
+        "same_grain_frac": 0.676,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 5.0,
+        "shift_ebsd_px": 5.0,
+        "same_grain_frac": 0.5028,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 10.0,
+        "shift_ebsd_px": 10.0,
+        "same_grain_frac": 0.2962,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 13.7,
+        "shift_ebsd_px": 13.7,
+        "same_grain_frac": 0.1905,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 17.1,
+        "shift_ebsd_px": 17.1,
+        "same_grain_frac": 0.1414,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 19.8,
+        "shift_ebsd_px": 19.8,
+        "same_grain_frac": 0.106,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 25.0,
+        "shift_ebsd_px": 25.0,
+        "same_grain_frac": 0.0639,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 40.0,
+        "shift_ebsd_px": 40.0,
+        "same_grain_frac": 0.0163,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 60.0,
+        "shift_ebsd_px": 60.0,
+        "same_grain_frac": 0.0031,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 100.0,
+        "shift_ebsd_px": 100.0,
+        "same_grain_frac": 0.0009,
+        "same_phase_frac": 1.0
+      },
+      {
+        "shift_um": 150.0,
+        "shift_ebsd_px": 150.0,
+        "same_grain_frac": 0.0012,
+        "same_phase_frac": 1.0
+      }
+    ]
+  }
+}

@@ -31,10 +31,11 @@ DEFAULT_OUT = ROOT / "paper" / "immi" / "submission" / "Cai_IMMI_manuscript.docx
 FIG_FILES = {
     "1": "Fig1_shortcut_mechanism.png",
     "2": "Fig2_multivendor_remediation.png",
-    "3": "Fig3_detector_benchmark.png",
-    "4": "Fig4_external_transfer.png",
-    "S1": "FigS1_ltt_and_ensemble.png",
-    "S2": "FigS2_seed_and_gric.png",
+    "3": "Fig3_real_vendor_holdout.png",
+    "4": "Fig4_detector_benchmark.png",
+    "5": "Fig5_external_transfer.png",
+    "S1": "FigS1_seed_and_ablation.png",
+    "S2": "FigS2_ltt_and_tau.png",
 }
 
 
@@ -104,55 +105,54 @@ def add_continuous_line_numbers(section) -> None:
     sectPr.append(ln)
 
 
-TOKEN_RE = re.compile(r"(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|~[^~]+~|\^[^^]+\^)")
+TOKEN_RE = re.compile(r"(\*\*(?:(?!\*\*).)+\*\*|\*[^*]+\*|`[^`]+`|~[^~]+~|\^[^^]+\^)")
 
 
-def add_formatted_runs(p, text: str, base_size: float = 11.0, base_bold: bool = False, base_italic: bool = False) -> None:
+def add_formatted_runs(
+    p,
+    text: str,
+    base_size: float = 11.0,
+    base_bold: bool = False,
+    base_italic: bool = False,
+    base_sub: bool = False,
+    base_sup: bool = False,
+) -> None:
+    def _emit_plain(chunk: str) -> None:
+        if not chunk:
+            return
+        # Prevent Word from breaking inside bracketed citation lists [7, 22, 23] or before unit/number suffixes
+        chunk = re.sub(r"\[(\d+(?:[–,-]\s*\d+)*)\]", lambda m: "[" + m.group(1).replace(" ", "\u00a0") + "]", chunk)
+        r = p.add_run(chunk)
+        r.font.name = "Times New Roman"
+        r.font.size = Pt(base_size)
+        r.bold = base_bold
+        r.italic = base_italic
+        if base_sub:
+            r.font.subscript = True
+        if base_sup:
+            r.font.superscript = True
+
     pos = 0
     for m in TOKEN_RE.finditer(text):
         if m.start() > pos:
-            r = p.add_run(text[pos : m.start()])
-            r.font.name = "Times New Roman"
-            r.font.size = Pt(base_size)
-            r.bold = base_bold
-            r.italic = base_italic
+            _emit_plain(text[pos : m.start()])
         tok = m.group(0)
         if tok.startswith("**") and tok.endswith("**"):
-            r = p.add_run(tok[2:-2])
-            r.font.name = "Times New Roman"
-            r.font.size = Pt(base_size)
-            r.bold = True
-            r.italic = base_italic
+            add_formatted_runs(p, tok[2:-2], base_size, True, base_italic, base_sub, base_sup)
         elif tok.startswith("*") and tok.endswith("*"):
-            r = p.add_run(tok[1:-1])
-            r.font.name = "Times New Roman"
-            r.font.size = Pt(base_size)
-            r.bold = base_bold
-            r.italic = True
+            add_formatted_runs(p, tok[1:-1], base_size, base_bold, True, base_sub, base_sup)
         elif tok.startswith("`") and tok.endswith("`"):
             r = p.add_run(tok[1:-1])
             r.font.name = "Consolas"
             r.font.size = Pt(max(base_size - 1.5, 8.0))
             r.bold = base_bold
         elif tok.startswith("~") and tok.endswith("~"):
-            r = p.add_run(tok[1:-1])
-            r.font.name = "Times New Roman"
-            r.font.size = Pt(base_size)
-            r.bold = base_bold
-            r.font.subscript = True
+            add_formatted_runs(p, tok[1:-1], base_size, base_bold, base_italic, True, base_sup)
         elif tok.startswith("^") and tok.endswith("^"):
-            r = p.add_run(tok[1:-1])
-            r.font.name = "Times New Roman"
-            r.font.size = Pt(base_size)
-            r.bold = base_bold
-            r.font.superscript = True
+            add_formatted_runs(p, tok[1:-1], base_size, base_bold, base_italic, base_sub, True)
         pos = m.end()
     if pos < len(text):
-        r = p.add_run(text[pos:])
-        r.font.name = "Times New Roman"
-        r.font.size = Pt(base_size)
-        r.bold = base_bold
-        r.italic = base_italic
+        _emit_plain(text[pos:])
 
 
 def parse_md_table(lines: list[str]) -> tuple[list[str], list[list[str]]]:
@@ -162,7 +162,9 @@ def parse_md_table(lines: list[str]) -> tuple[list[str], list[list[str]]]:
             s = s[1:]
         if s.endswith("|"):
             s = s[:-1]
-        return [c.strip() for c in s.split("|")]
+        # Respect escaped pipes \|
+        parts = re.split(r"(?<!\\)\|", s)
+        return [c.replace(r"\|", "|").strip() for c in parts]
 
     headers = _split(lines[0])
     rows = []
@@ -193,43 +195,96 @@ def add_md_table(doc: Document, headers: list[str], rows: list[list[str]]) -> No
 
     # Compute content-aware column widths totaling 6.50 in so ranges & matcher names don't break awkwardly
     col_weights = []
+    col_is_num = []
+    col_min_dxa = []
     for j in range(ncols):
-        lens = [len(_strip_md(headers[j])) * 0.85]
+        hdr_clean = _strip_md(headers[j])
+        hdr_words = [w for w in re.split(r"\s+", hdr_clean) if w]
+        hdr_max_word = max((len(w) for w in hdr_words), default=5)
+        lens = [len(hdr_clean) * 0.68]
+        max_tok = float(hdr_max_word)
+        max_unbroken = float(hdr_max_word)
+        num_like = 0
+        non_empty = 0
         for rvals in rows:
             # Skip full-width merged subheader rows when sizing columns
             if len(rvals) > 1 and rvals[0].strip() and all(not c.strip() for c in rvals[1:]):
                 continue
             val = _strip_md(rvals[j] if j < len(rvals) else "")
+            if val:
+                non_empty += 1
+                if re.match(r"^[+\-−]?\d[\d.,/%±\[\]\s()–—−+×a-zA-Z]*$", val) and sum(ch.isdigit() for ch in val) >= max(1, len(val) // 3):
+                    num_like += 1
+                toks = [len(w) for w in re.split(r"[\s/]+", val) if w]
+                if toks:
+                    max_tok = max(max_tok, float(max(toks)))
+                utoks = [len(w) for w in re.split(r"\s+", val) if w]
+                if utoks:
+                    # Cap unbroken-token floor at 13 chars so hyphenated long words don't starve neighbors
+                    max_unbroken = max(max_unbroken, min(13.0, float(max(utoks))))
             lens.append(len(val))
-        w_est = max(5.0, min(38.0, float(sorted(lens)[min(len(lens) - 1, int(0.90 * len(lens)))])))
+        p90 = float(sorted(lens)[min(len(lens) - 1, int(0.90 * len(lens)))])
+        w_est = max(6.8, min(36.0, max(p90 * 0.92, max_tok + 1.4)))
         if j == 0:
-            w_est = max(w_est, 13.0 if ncols >= 9 else 11.0)
+            w_est = max(w_est, 13.0 if ncols >= 9 else 11.5)
         col_weights.append(w_est)
+        col_is_num.append(j > 0 and non_empty > 0 and (num_like / non_empty) >= 0.70)
+        # Ensure every short header/numeric/matcher token fits without mid-word breaks
+        col_min_dxa.append(int(round(max_unbroken * fsz * 11.2 + 2 * pad_lr + 60)))
     tot_w = sum(col_weights)
-    col_inches = [6.50 * (w / tot_w) for w in col_weights]
+    col_dxa = [int(round(9360 * (w / tot_w))) for w in col_weights]
+    # Enforce minimum unbroken-token widths if feasible within 9360 dxa
+    if sum(col_min_dxa) <= 9100:
+        deficit = 0
+        for j in range(ncols):
+            if col_dxa[j] < col_min_dxa[j]:
+                deficit += col_min_dxa[j] - col_dxa[j]
+                col_dxa[j] = col_min_dxa[j]
+        if deficit > 0:
+            surplus = [max(0, col_dxa[j] - col_min_dxa[j]) for j in range(ncols)]
+            tot_surp = sum(surplus)
+            if tot_surp > 0:
+                for j in range(ncols):
+                    if surplus[j] > 0:
+                        col_dxa[j] -= int(round(deficit * (surplus[j] / tot_surp)))
+    # Ensure exact sum = 9360 dxa (6.50 in)
+    col_dxa[-1] += 9360 - sum(col_dxa)
 
-    # Set explicit tblW and tblGrid so Word honors exact column widths
+    # Set explicit tblW, tblLayout=fixed, AND <w:tblGrid> so Word honors exact column widths in PDF export
     tblPr = tbl._tbl.tblPr
+    for tag in ("w:tblW", "w:tblLayout"):
+        for old in tblPr.findall(qn(tag)):
+            tblPr.remove(old)
     tblPr.append(parse_xml(f'<w:tblW {nsdecls("w")} w:w="9360" w:type="dxa"/>'))
     tblPr.append(parse_xml(f'<w:tblLayout {nsdecls("w")} w:type="fixed"/>'))
+    tblGrid = tbl._tbl.tblGrid
+    if tblGrid is not None:
+        for old in list(tblGrid):
+            tblGrid.remove(old)
+        for dxa in col_dxa:
+            gc = OxmlElement("w:gridCol")
+            gc.set(qn("w:w"), str(dxa))
+            tblGrid.append(gc)
 
-    def _set_col_w(cell, width_in: float) -> None:
+    def _set_col_w(cell, dxa: int) -> None:
         tcPr = cell._tc.get_or_add_tcPr()
         for old in tcPr.findall(qn("w:tcW")):
             tcPr.remove(old)
-        tcPr.append(parse_xml(f'<w:tcW {nsdecls("w")} w:w="{int(round(width_in * 1440))}" w:type="dxa"/>'))
+        tcPr.append(parse_xml(f'<w:tcW {nsdecls("w")} w:w="{dxa}" w:type="dxa"/>'))
 
     # Header row
     hdr_row = tbl.rows[0]
     set_row_header(hdr_row)
     for j, htxt in enumerate(headers):
         cell = hdr_row.cells[j]
-        _set_col_w(cell, col_inches[j])
+        _set_col_w(cell, col_dxa[j])
         cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
         set_cell_shading(cell, "EDF2F7")
         set_cell_margins(cell, top=55, bottom=55, left=pad_lr, right=pad_lr)
         p = cell.paragraphs[0]
         suppress_line_numbers(p)
+        if col_is_num[j]:
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         p.paragraph_format.space_before = Pt(0)
         p.paragraph_format.space_after = Pt(0)
         p.paragraph_format.line_spacing = 1.06
@@ -252,7 +307,7 @@ def add_md_table(doc: Document, headers: list[str], rows: list[list[str]]) -> No
             merged = row.cells[0]
             for k in range(1, ncols):
                 merged = merged.merge(row.cells[k])
-            _set_col_w(merged, 6.50)
+            _set_col_w(merged, 9360)
             merged.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
             set_cell_shading(merged, "E2E8F0")
             set_cell_margins(merged, top=48, bottom=48, left=pad_lr + 20, right=pad_lr + 20)
@@ -270,13 +325,15 @@ def add_md_table(doc: Document, headers: list[str], rows: list[list[str]]) -> No
         for j in range(ncols):
             val = rvals[j] if j < len(rvals) else ""
             cell = row.cells[j]
-            _set_col_w(cell, col_inches[j])
+            _set_col_w(cell, col_dxa[j])
             cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
             if bg != "FFFFFF":
                 set_cell_shading(cell, bg)
             set_cell_margins(cell, top=38, bottom=38, left=pad_lr, right=pad_lr)
             p = cell.paragraphs[0]
             suppress_line_numbers(p)
+            if col_is_num[j]:
+                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
             p.paragraph_format.space_before = Pt(0)
             p.paragraph_format.space_after = Pt(0)
             p.paragraph_format.line_spacing = 1.06
@@ -410,8 +467,8 @@ def build_docx(md_path: Path, fig_dir: Path, out_docx: Path, line_numbers: bool 
             i += 1
             continue
 
-        # Table caption (**Table N.** or **Table SN.** ...) -> keep_with_next
-        if re.match(r"^\*\*Table\s+S?\d+\.\*\*", s):
+        # Table caption (**Table N.** or **Table SNa.** ...) -> keep_with_next
+        if re.match(r"^\*\*Table\s+S?\d+[a-z]?\.\*\*", s):
             p = doc.add_paragraph()
             p.paragraph_format.space_before = Pt(8)
             p.paragraph_format.space_after = Pt(3)
