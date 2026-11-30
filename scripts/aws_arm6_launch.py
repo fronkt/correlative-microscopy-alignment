@@ -30,7 +30,14 @@ import urllib.request
 PROFILE = "83sciences-research"
 REGION = "us-east-1"
 VPC_ID = "vpc-077d401cf1d70dd26"
-RATES = {"g6e.xlarge": 1.861, "g6e.2xlarge": 2.242}
+RATES = {
+    "g6e.xlarge": 1.861,
+    "g6e.2xlarge": 2.242,
+    "g6.2xlarge": 0.978,
+    "g5.2xlarge": 1.212,
+    "g6.xlarge": 0.805,
+    "g5.xlarge": 1.006,
+}
 PUB_KEY = r"C:\Users\frank\.ssh\id_ed25519.pub"
 PRIV_KEY = r"C:\Users\frank\.ssh\id_ed25519"
 WORKTREE = pathlib.Path(__file__).resolve().parents[1]
@@ -383,7 +390,7 @@ def main() -> None:
     ap.add_argument("--tag", default="immi-arm6-v1")
     ap.add_argument("--backbones", default=",".join(BACKBONES))
     ap.add_argument("--modules", default=",".join(MODULES))
-    ap.add_argument("--instances", default="g6e.xlarge,g6e.2xlarge")
+    ap.add_argument("--instances", default="g6e.xlarge,g6e.2xlarge,g6.2xlarge,g5.2xlarge,g6.xlarge,g5.xlarge")
     ap.add_argument("--cap-usd", type=float, default=8.0)
     args = ap.parse_args()
 
