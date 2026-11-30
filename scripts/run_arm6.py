@@ -385,7 +385,18 @@ def _compute_decoupled_qc(corr: Correspondences, H_eff: np.ndarray, h_se: int, w
     )
 
 
+def _free_mem() -> None:
+    gc.collect()
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+
 def main() -> None:
+    cv2.setNumThreads(4)
     ap = argparse.ArgumentParser()
     ap.add_argument("--backbone", required=True)
     ap.add_argument("--device", default="cuda")
@@ -848,7 +859,7 @@ def main() -> None:
                     mu_ed = med_ed = pct_diag = fl_px = None
                     if len(corr) >= 4:
                         try:
-                            est = fit_all_models(corr.b_xy, corr.a_xy, ransac_threshold_px=tf_px, max_iters=10_000, confidence=0.999)["gric"]
+                            est = fit_all_models(corr.b_xy, corr.a_xy, ransac_threshold_px=tf_px, max_iters=3_000, confidence=0.999)["gric"]
                             H_eff = est.as_3x3()
                             H_orig = uncrop_homography(H_eff, uncrop_r)
                             rm = registration_metrics(project(H_orig, pair.gt.tgt_xy), pair.gt.src_xy)
@@ -888,6 +899,8 @@ def main() -> None:
                             row.update(valid_fit=0, n_inliers_fit=0, n_inliers_qc=0, status="failed")
                         writer.writerow(row)
                 fp.flush()
+            if idx_q % 20 == 0:
+                _free_mem()
             if idx_q % 40 == 0 or idx_q == len(q_items):
                 print(f"  [6e_tau|{idx_q}/{len(q_items)}|{time.perf_counter()-t_all:6.1f}s] {args.backbone}", flush=True)
         fp.close()
@@ -950,6 +963,7 @@ def main() -> None:
                                 row.update(status="failed", error=str(e)[:220], error_kind=_classify_err(e), valid_fit=0)
                             w2.writerow(row)
                     fp2.flush()
+                    _free_mem()
             fp2.close()
 
     _save_ocr_cache(ocr_cache_path, ocr_cache)

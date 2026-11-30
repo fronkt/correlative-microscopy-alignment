@@ -31,6 +31,8 @@ PROFILE = "83sciences-research"
 REGION = "us-east-1"
 VPC_ID = "vpc-077d401cf1d70dd26"
 RATES = {
+    "g6.4xlarge": 1.323,
+    "g5.4xlarge": 1.624,
     "g6e.xlarge": 1.861,
     "g6e.2xlarge": 2.242,
     "g6.2xlarge": 0.978,
@@ -337,14 +339,18 @@ echo "DETACHED_ARM6_LAUNCH_OK"
 """
 
 
-def monitor(ip: str, run_dir: pathlib.Path, raw_dir: pathlib.Path, mods: set[str]) -> bool:
-    seen, pulled, fails = 0, set(), 0
+def monitor(
+    ip: str, run_dir: pathlib.Path, raw_dir: pathlib.Path,
+    mods: set[str], backbones: list[str], tag: str, sg_id: str | None = None,
+) -> bool:
+    seen, pulled, fails, ticks = 0, set(), 0, 0
     while True:
         for _ in range(6):
             if (run_dir / "STOP").exists():
                 log("STOP file detected; exiting monitor (teardown follows)")
                 return False
             time.sleep(10)
+        ticks += 1
         try:
             rc, out, err = ssh_quick(ip, "cat /home/ubuntu/arm6-out/campaign.log 2>/dev/null || true")
             if rc != 0:
@@ -353,6 +359,14 @@ def monitor(ip: str, run_dir: pathlib.Path, raw_dir: pathlib.Path, mods: set[str
         except Exception as e:
             fails += 1
             log(f"monitor ssh miss #{fails}: {e}")
+            # If local IP rotated, re-authorize current public IP on the temp SG
+            if fails in (3, 8) and sg_id:
+                try:
+                    cur_ip = urllib.request.urlopen("https://checkip.amazonaws.com", timeout=10).read().decode().strip()
+                    aws("ec2", "authorize-security-group-ingress", "--group-id", sg_id, "--protocol", "tcp", "--port", "22", "--cidr", f"{cur_ip}/32", parse_json=False)
+                    log(f"re-authorized {cur_ip}/32 on {sg_id}")
+                except Exception:
+                    pass
             if fails >= 15:
                 raise RuntimeError("lost SSH for 15 min; hard cap will terminate box")
             continue
@@ -362,24 +376,36 @@ def monitor(ip: str, run_dir: pathlib.Path, raw_dir: pathlib.Path, mods: set[str
             log(f"[REMOTE] {ln}")
             if ln.startswith("ARM6_BB_DONE "):
                 bb = ln.split()[1]
+                for suf in expected_csv_suffixes(bb, mods):
+                    scp_pull(ip, f"/home/ubuntu/arm6-out/csv/arm6_{bb}_{suf}.csv", LOCAL_RES / f"arm6_{bb}_{suf}.csv")
+                scp_pull(ip, f"/home/ubuntu/arm6-out/{bb}.log", run_dir / f"{bb}.log")
+                log(f"PULLED backbone={bb}")
+                pulled.add(bb)
+        seen = len(lines)
+
+        # Periodic 3-minute incremental mirror of in-progress CSVs + OCR cache so zero work is ever lost
+        if ticks % 3 == 0:
+            for bb in backbones:
                 if bb not in pulled:
                     for suf in expected_csv_suffixes(bb, mods):
                         scp_pull(ip, f"/home/ubuntu/arm6-out/csv/arm6_{bb}_{suf}.csv", LOCAL_RES / f"arm6_{bb}_{suf}.csv")
-                    scp_pull(ip, f"/home/ubuntu/arm6-out/{bb}.log", run_dir / f"{bb}.log")
-                    log(f"PULLED backbone={bb}")
-                    pulled.add(bb)
-        seen = len(lines)
+            scp_pull(ip, "/home/ubuntu/arm6-out/ocr_cache.json", LOCAL_RES / f"arm6_ocr_cache_{tag}.json")
 
         if any(ln.startswith("ARM6_ALL_DONE") for ln in lines):
-            scp_pull(ip, "/home/ubuntu/arm6-out/ocr_cache.json", LOCAL_RES / "arm6_ocr_cache.json")
-            ok_sha = scp_pull(ip, "/home/ubuntu/arm6-out.sha256", raw_dir / "arm6-out.sha256")
-            ok_tar = scp_pull(ip, "/home/ubuntu/arm6-out.tar.gz", raw_dir / "arm6-out.tar.gz")
+            for bb in backbones:
+                for suf in expected_csv_suffixes(bb, mods):
+                    scp_pull(ip, f"/home/ubuntu/arm6-out/csv/arm6_{bb}_{suf}.csv", LOCAL_RES / f"arm6_{bb}_{suf}.csv")
+            scp_pull(ip, "/home/ubuntu/arm6-out/ocr_cache.json", LOCAL_RES / f"arm6_ocr_cache_{tag}.json")
+            tar_nm = f"arm6-out-{tag}.tar.gz"
+            sha_nm = f"arm6-out-{tag}.sha256"
+            ok_sha = scp_pull(ip, "/home/ubuntu/arm6-out.sha256", raw_dir / sha_nm)
+            ok_tar = scp_pull(ip, "/home/ubuntu/arm6-out.tar.gz", raw_dir / tar_nm)
             if ok_sha and ok_tar:
-                expected = (raw_dir / "arm6-out.sha256").read_text(encoding="utf-8").split()[0]
-                actual = hashlib.sha256((raw_dir / "arm6-out.tar.gz").read_bytes()).hexdigest()
+                expected = (raw_dir / sha_nm).read_text(encoding="utf-8").split()[0]
+                actual = hashlib.sha256((raw_dir / tar_nm).read_bytes()).hexdigest()
                 if expected != actual:
-                    raise RuntimeError(f"arm6-out.tar.gz sha256 mismatch: {actual} != {expected}")
-                log(f"VERIFIED arm6-out.tar.gz sha256={actual}")
+                    raise RuntimeError(f"{tar_nm} sha256 mismatch: {actual} != {expected}")
+                log(f"VERIFIED {tar_nm} sha256={actual}")
                 ssh_quick(ip, "touch /home/ubuntu/PULLED")
                 return True
             return False
@@ -390,7 +416,7 @@ def main() -> None:
     ap.add_argument("--tag", default="immi-arm6-v1")
     ap.add_argument("--backbones", default=",".join(BACKBONES))
     ap.add_argument("--modules", default=",".join(MODULES))
-    ap.add_argument("--instances", default="g6e.xlarge,g6e.2xlarge,g6.2xlarge,g5.2xlarge,g6.xlarge,g5.xlarge")
+    ap.add_argument("--instances", default="g6.4xlarge,g5.4xlarge,g6e.xlarge,g6e.2xlarge,g6.2xlarge,g5.2xlarge")
     ap.add_argument("--cap-usd", type=float, default=8.0)
     args = ap.parse_args()
 
@@ -442,7 +468,7 @@ def main() -> None:
     keep_awake(True)
     my_ip = urllib.request.urlopen("https://checkip.amazonaws.com", timeout=15).read().decode().strip()
     ts = time.strftime("%Y%m%d-%H%M%S")
-    name = f"cma-immi-arm6-{ts}"
+    name = f"cma-immi-{args.tag}-{ts}"
     state = {"frozen": head, "tag": args.tag, "key_name": name, "started": ts, "torn_down": False}
     save(state)
 
@@ -522,10 +548,23 @@ def main() -> None:
         subprocess.run(["scp", *SSH_OPTS, str(EXT_TAR), f"ubuntu@{ip}:/tmp/arm3_external.tar.gz"], check=True)
         subprocess.run(["scp", *SSH_OPTS, str(ARM6_TAR), f"ubuntu@{ip}:/tmp/arm6_bundle.tar.gz"], check=True)
 
-        log("Running provisioning + unit tests + 6-matcher GPU smoke gate...")
+        # Seed any already-completed local CSVs for this run's backbones so run_arm6.py resumes seamlessly!
+        seed_csvs = [
+            LOCAL_RES / f"arm6_{bb}_{suf}.csv"
+            for bb in backbones
+            for suf in expected_csv_suffixes(bb, mods)
+            if (LOCAL_RES / f"arm6_{bb}_{suf}.csv").is_file()
+        ]
+        if seed_csvs:
+            ssh_quick(ip, "mkdir -p /home/ubuntu/arm6-out/csv")
+            for p_csv in seed_csvs:
+                subprocess.run(["scp", *SSH_OPTS, str(p_csv), f"ubuntu@{ip}:/home/ubuntu/arm6-out/csv/{p_csv.name}"], check=True)
+            log(f"Seeded {len(seed_csvs)} existing local CSVs onto remote box for resume")
+
+        log("Running provisioning + unit tests + GPU smoke gate...")
         ssh_stream(ip, provision_and_launch_script(backbones, args.modules, arm6_sha))
         log("ALL GATES PASSED, detached Arm 6 campaign running; monitoring...")
-        ok = monitor(ip, run_dir, raw_dir, mods)
+        ok = monitor(ip, run_dir, raw_dir, mods, backbones, args.tag, sg_id=state.get("sg_id"))
         log(f"ARM6 CAMPAIGN FINISHED ok={ok}")
     finally:
         teardown(state)
