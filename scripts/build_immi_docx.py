@@ -108,6 +108,9 @@ def add_continuous_line_numbers(section) -> None:
 TOKEN_RE = re.compile(r"(\*\*(?:(?!\*\*).)+\*\*|\*[^*]+\*|`[^`]+`|~[^~]+~|\^[^^]+\^)")
 
 
+MATH_FONT_RE = re.compile(r"([\u2016\u2211\u221A\u2264\u2265\u2260\u2248\u2208])")
+
+
 def add_formatted_runs(
     p,
     text: str,
@@ -120,17 +123,24 @@ def add_formatted_runs(
     def _emit_plain(chunk: str) -> None:
         if not chunk:
             return
-        # Prevent Word from breaking inside bracketed citation lists [7, 22, 23] or before unit/number suffixes
+        # Prevent Word from breaking inside bracketed citation lists [7, 22, 23],
+        # inside numeric ranges (280–1,940), or leaving an orphan em-dash after a slash (24.0–29.0 / —)
         chunk = re.sub(r"\[(\d+(?:[–,-]\s*\d+)*)\]", lambda m: "[" + m.group(1).replace(" ", "\u00a0") + "]", chunk)
-        r = p.add_run(chunk)
-        r.font.name = "Times New Roman"
-        r.font.size = Pt(base_size)
-        r.bold = base_bold
-        r.italic = base_italic
-        if base_sub:
-            r.font.subscript = True
-        if base_sup:
-            r.font.superscript = True
+        chunk = re.sub(r"(\d)\u2013(\d)", "\\1\u2060\u2013\u2060\\2", chunk)
+        chunk = chunk.replace(" / \u2014", "\u00a0/\u00a0\u2014")
+        # Route Unicode math symbols absent or fragile in Times New Roman (e.g. double-vertical norm ‖) to Cambria Math
+        for seg in MATH_FONT_RE.split(chunk):
+            if not seg:
+                continue
+            r = p.add_run(seg)
+            r.font.name = "Cambria Math" if MATH_FONT_RE.fullmatch(seg) else "Times New Roman"
+            r.font.size = Pt(base_size)
+            r.bold = base_bold
+            r.italic = base_italic
+            if base_sub:
+                r.font.subscript = True
+            if base_sup:
+                r.font.superscript = True
 
     pos = 0
     for m in TOKEN_RE.finditer(text):
@@ -149,7 +159,13 @@ def add_formatted_runs(
         elif tok.startswith("~") and tok.endswith("~"):
             add_formatted_runs(p, tok[1:-1], base_size, base_bold, base_italic, True, base_sup)
         elif tok.startswith("^") and tok.endswith("^"):
-            add_formatted_runs(p, tok[1:-1], base_size, base_bold, base_italic, base_sub, True)
+            inner = tok[1:-1]
+            is_fn = bool(re.fullmatch(r"[a-z](?:,[a-z])*", inner))
+            if is_fn and m.start() > 0 and text[m.start() - 1] not in (" ", "\t", "\u2009", "\u00a0"):
+                _emit_plain("\u2009")
+            add_formatted_runs(p, inner, base_size, base_bold, base_italic, base_sub, True)
+            if is_fn and m.end() < len(text) and text[m.end()] not in (" ", "\t", ".", ",", ";", ":", ")", "]", "\u2009", "\u00a0"):
+                _emit_plain("\u2009")
         pos = m.end()
     if pos < len(text):
         _emit_plain(text[pos:])
@@ -226,7 +242,7 @@ def add_md_table(doc: Document, headers: list[str], rows: list[list[str]]) -> No
         p90 = float(sorted(lens)[min(len(lens) - 1, int(0.90 * len(lens)))])
         w_est = max(6.8, min(36.0, max(p90 * 0.92, max_tok + 1.4)))
         if j == 0:
-            w_est = max(w_est, 13.0 if ncols >= 9 else 11.5)
+            w_est = max(w_est, 15.0 if ncols >= 8 else 13.5)
         col_weights.append(w_est)
         col_is_num.append(j > 0 and non_empty > 0 and (num_like / non_empty) >= 0.70)
         # Ensure every short header/numeric/matcher token fits without mid-word breaks
@@ -284,7 +300,7 @@ def add_md_table(doc: Document, headers: list[str], rows: list[list[str]]) -> No
         p = cell.paragraphs[0]
         suppress_line_numbers(p)
         if col_is_num[j]:
-            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
         p.paragraph_format.space_before = Pt(0)
         p.paragraph_format.space_after = Pt(0)
         p.paragraph_format.line_spacing = 1.06
@@ -316,7 +332,7 @@ def add_md_table(doc: Document, headers: list[str], rows: list[list[str]]) -> No
             p.paragraph_format.space_before = Pt(0)
             p.paragraph_format.space_after = Pt(0)
             p.paragraph_format.line_spacing = 1.08
-            if keep_whole and not is_last:
+            if not is_last:
                 p.paragraph_format.keep_with_next = True
             add_formatted_runs(p, rvals[0], base_size=fsz + 0.2, base_bold=True)
             continue
@@ -333,7 +349,7 @@ def add_md_table(doc: Document, headers: list[str], rows: list[list[str]]) -> No
             p = cell.paragraphs[0]
             suppress_line_numbers(p)
             if col_is_num[j]:
-                p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
             p.paragraph_format.space_before = Pt(0)
             p.paragraph_format.space_after = Pt(0)
             p.paragraph_format.line_spacing = 1.06
@@ -503,6 +519,52 @@ def build_docx(md_path: Path, fig_dir: Path, out_docx: Path, line_numbers: bool 
                 p.paragraph_format.line_spacing = 1.35
                 p.paragraph_format.space_after = Pt(3)
                 add_formatted_runs(p, f"{num_m.group(1)}. {num_m.group(2)}", base_size=10.5)
+            i += 1
+            continue
+
+        # Numbered display equation: `$$ <expr> $$ (1)`
+        eq_m = re.match(r"^\$\$\s*(.+?)\s*\$\$(?:\s*\((\d+)\))?$", s)
+        if eq_m:
+            expr, eq_no = eq_m.group(1), eq_m.group(2)
+            tbl = doc.add_table(rows=1, cols=2)
+            tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+            tbl.autofit = False
+            set_row_cant_split(tbl.rows[0])
+            tblPr = tbl._tbl.tblPr
+            tblPr.append(
+                parse_xml(
+                    f'<w:tblBorders {nsdecls("w")}>'
+                    '<w:top w:val="none"/><w:bottom w:val="none"/><w:left w:val="none"/>'
+                    '<w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/>'
+                    "</w:tblBorders>"
+                )
+            )
+            tblPr.append(parse_xml(f'<w:tblW {nsdecls("w")} w:w="9360" w:type="dxa"/>'))
+            tblPr.append(parse_xml(f'<w:tblLayout {nsdecls("w")} w:type="fixed"/>'))
+            for c_idx, dxa in ((0, 8460), (1, 900)):
+                cell = tbl.rows[0].cells[c_idx]
+                tcPr = cell._tc.get_or_add_tcPr()
+                tcPr.append(parse_xml(f'<w:tcW {nsdecls("w")} w:w="{dxa}" w:type="dxa"/>'))
+                cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+                set_cell_margins(cell, top=40, bottom=40, left=40, right=40)
+            p_eq = tbl.rows[0].cells[0].paragraphs[0]
+            suppress_line_numbers(p_eq)
+            p_eq.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_eq.paragraph_format.space_before = Pt(2)
+            p_eq.paragraph_format.space_after = Pt(2)
+            p_eq.paragraph_format.line_spacing = 1.15
+            add_formatted_runs(p_eq, expr, base_size=10.5)
+            p_no = tbl.rows[0].cells[1].paragraphs[0]
+            suppress_line_numbers(p_no)
+            p_no.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            p_no.paragraph_format.space_before = Pt(2)
+            p_no.paragraph_format.space_after = Pt(2)
+            if eq_no:
+                add_formatted_runs(p_no, f"({eq_no})", base_size=10.5)
+            sp = doc.add_paragraph()
+            suppress_line_numbers(sp)
+            sp.paragraph_format.space_before = Pt(0)
+            sp.paragraph_format.space_after = Pt(3)
             i += 1
             continue
 

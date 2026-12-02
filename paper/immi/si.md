@@ -1,10 +1,10 @@
 ---
-title: "Supplementary Information: Burned-In Instrument Data Bars and Border-Guarded Quality Control for Correlative Microscopy Registration"
+title: "Supplementary Information: Burned-In Instrument Data Bars and Matching Locks in Correlative Electron Microscopy"
 ---
 
 # Supplementary Information
 
-**Burned-In Instrument Data Bars and Border-Guarded Quality Control for Correlative Microscopy Registration**
+**Burned-In Instrument Data Bars and Matching Locks in Correlative Electron Microscopy**
 
 **Frank Cai**
 
@@ -14,215 +14,284 @@ Correspondence: Frank Cai (frankyc11223@gmail.com). ORCID: 0009-0003-0041-1459
 
 ---
 
-## S1. Five-Seed Stochasticity, Calibrated Operating Cutoffs, and MA-ELoFTR Diagnostics
+## S1. Study Inventory, Endpoint Classification, and Dataset Crosswalk
 
-Dense warp matchers (MA-RoMa, RoMa v2, and MINIMA-RoMa) draw random correspondence samples inside their internal warp refinement, introducing seed-to-seed variance even on identical unaltered inputs. Table S1a summarizes five-seed outcome variance across 20 bar-free sham pairs (Fig. S1a), the 67 AmalgaMatch shared-overlay pairs, and the 58 external pairs from four laboratories. Sparse and semi-dense matchers are deterministic on identical inputs (0.0% seed-only flip rate), whereas dense matchers vary by 2.5–12.5% on identical sham inputs and 7.0–20.0% under 8.6% sham cropping or matched-noise fill. On the 58 external pairs at 1% of the source diagonal under Torr GRIC, all three dense matchers had zero seed-to-seed flips (SD = 0.0), whereas at 20 px each varied by 2 borderline pairs (SD = 0.00–0.89).
+All experiments were archived in the public repository alongside per-run CSV logs and split manifests (Table S1a). Pre-specified endpoints defined prior to external vendor archive collection are separated from exploratory endpoints added after initial inspection of AmalgaMatch, including negative outcomes (Table S1b). Table S1c maps all 187 AmalgaMatch pairs across six characterization workflows, 19 specimen subclasses, 35 fine acquisition scenes, and four overlay classes; the complete pair-level manifest is archived in the repository as amalgamatch_187_inventory.csv.
 
-This stochasticity plus the change in model-selection rule also explains the difference between the single-seed Phase 1 cropped MA-RoMa count on the 67 Velox overlay pairs (16 of 67 within 20 px under the earlier unequal-set selection rule and single random seed) and the Phase 4 five-seed Torr GRIC mean (12.4 ± 0.55 of 67 within 20 px; 0 locks across all five seeds). Both protocols confirm that banner removal eliminates every Velox lock while converting most locked dislocation pairs into correctly rejected failures rather than accurate alignments.
+**Table S1a.** Evaluation counts across experimental stages archived in the public repository.
 
-**Table S1a.** Five-seed stochasticity across sham controls (20 bar-free pairs), real Velox overlay pairs (67 pairs), and external four-laboratory pairs (58 pairs), plus MA-ELoFTR positive-control and configuration checks.
+| Experiment | Scope and primary evaluation | Pairs or images | Evaluators and conditions | Total runs |
+|---|---|---:|---|---:|
+| Initial AmalgaMatch screen | Candidate quality-control screening on AmalgaMatch | 187 pairs | 15 matcher and preprocessing configurations plus ground-truth fits and seed checks | 5,049 |
+| Paired bar removal | Velox banner cropping and bar-free sham controls | 90 pairs | 4 dense pipelines across 67 overlay pairs, 20 sham pairs, and 3 controls | 708 |
+| External laboratory pool | Four-laboratory external cohort assembly and manual checks | 95 pairs (58 primary) | 15 matcher configurations plus planar and non-planar ground-truth fits | 1,615 |
+| Six-matcher core benchmark | Banner removal, synthetic injection, and quality-control scores | 245 pairs | 6 matchers across AmalgaMatch raw, crop, fill, sham, synthetic, and External-58 | 2,850 |
+| Model selection and variance | GRIC stratification, multi-vendor controls, five-seed sweeps, 1,280 px check | 245 pairs | Main and equivariance (2,764), multi-vendor (3,312), five-seed (4,128), 1,280 px (167) | 10,371 |
+| Holdout archive expansion | External vendor archives and asymmetric banner controls | 298 images; 346 pairs | Detector benchmark plus 5 matchers across real and asymmetric suites | 7,015 |
+| End-to-end screening suite | Automated OCR-hybrid cropping, edge controls, five-seed decoupled thresholds | 498 images; 412 pairs | 6 matchers across real (43), contrast-perturbed (35), edge (24), synthetic (40 × 5), AmalgaMatch, and decoupled sweeps | 50,700 |
+| Expanded baseline suite | Tiled OCR-hybrid, standalone OCR, adaptive band, blind 18% and 20% crops, five-seed dense AmalgaMatch (10,000 iterations) | 498 images; 446 pairs | 6 matchers across real non-overlapping (24), contrast-perturbed (35), AmalgaMatch (187; 5 dense seeds), and exact-mask synthetic (40 × 5) | 19,068 |
 
-| Experiment / cohort | Matcher | Primary outcome (mean ± SD or count) | Flip rate or control detail |
+*Note:* The expanded baseline suite comprises 295 runs per matcher on real non-overlapping and contrast-perturbed pairs, 935 runs per sparse or semi-dense matcher and 2,431 five-seed runs per dense matcher on AmalgaMatch, and 1,200 runs per matcher on the 40-pair × 5-vendor synthetic suite. All 97,376 GPU runs completed without runtime exceptions.
+
+**Table S1b.** Classification of pre-specified and exploratory endpoints and observed outcomes.
+
+| Endpoint | Evaluation criterion | Outcome | Classification |
 |---|---|---|---|
-| Sham 5-seed (20 bar-free pairs; identical / crop / fill) | MINIMA-SP+LG / MA-ELoFTR / MINIMA-LoFTR | 0.0% / 0.0% / 0.0% identical seed flips | Sham crop flips: 0%, 0%, 5%; sham noise fill: 0% |
-| Sham 5-seed (20 bar-free pairs; identical / crop / fill) | MA-RoMa | 12.5% / 14.0% / 20.0% flips vs. seed 0 | Raw successes per seed: 4–6; cropped: 4–5; fill: 2–4 |
-| Sham 5-seed (20 bar-free pairs; identical / crop / fill) | RoMa v2 | 3.8% / 7.0% / 7.0% flips vs. seed 0 | Raw successes per seed: 1–2; cropped: 0–1; fill: 0–1 |
-| Sham 5-seed (20 bar-free pairs; identical / crop / fill) | MINIMA-RoMa | 2.5% / 15.0% / 15.0% flips vs. seed 0 | Raw successes per seed: 4–5; cropped: 3–4; fill: 2–6 |
-| External-58 5-seed (1% diag / 20 px, Torr GRIC) | MA-RoMa / RoMa v2 / MINIMA-RoMa | 1% diag: 49.0±0.0 / 46.0±0.0 / 48.0±0.0 | 0 flip pairs at 1% diag; 20 px: 45.6±0.55 / 43.4±0.89 / 46.0±0.0 |
-| MA-ELoFTR synthetic positive control (NIST BSE) | MA-ELoFTR (default threshold 0.20) | 100.0% within 5 px on (+120, +50) px shifts | 8,922–8,926 matches on 1,600×1,600 and 1,200×1,800 images |
-| MA-ELoFTR scale-gap test (NIST serial BSE) | MA-ELoFTR (default threshold 0.20) | 9/21 IN625 (2.0× scale); 0/20 IN718 (2.47×) | Fixed 832×832 square resize amplifies IN718 ratio to 2.88× |
-| MA-ELoFTR threshold & resize check | Default (0.20) / 0.05 long-side / 0.05 stretch | AM 20 px: 4 / 4 / 6 of 187 (65 locks in all) | External-58 1% diag: 13 / 13 / 13 (CrossModal-17: 0/17 in all) |
+| Real STEM banner removal and *S*~inl~ false acceptances | Remove Velox matching locks and reduce *S*~inl~ ≥ 0.1711 false acceptances | Met: five-seed dense locks fell from 43.4 to 0; false acceptances fell from 42 to 14 | Pre-specified |
+| Six-matcher banner removal and synthetic injection | Remove locks on 67 Velox and C103 pairs and synthetic banners | Met: Velox locks fell to 0 on 5 matchers and 1 on MINIMA-LoFTR | Pre-specified |
+| Spatial-hull score *S*~g~ versus *S*~inl~ | Higher AUROC on AmalgaMatch at 20 px | Met on sparse and semi-dense matchers; tied on remediated dense matchers | Pre-specified |
+| Cross-group Learn-Then-Test risk control (*α* = 0.10, 20 px) | Held-out error ≤ 10% across six workflows | Not met: 5 matchers abstained (*n* < 29); MINIMA-RoMa yielded 46.2% error (12/26) | Pre-specified |
+| Holdout vendor banner detection | Code locked before downloading external Zenodo archives | Met on locked holdout (232 files): 157/157 opaque, 34/38 transparent, 6/6 corner boxes, 0/31 bar-free false positives | Pre-specified |
+| Tiled OCR-hybrid, blind 18% and 20% crops, adaptive pixel-band, post-remediation screening, and cluster-disjoint calibration | Paired cluster-bootstrap differences, per-matcher held-out precision, and target-batch calibration | Tiled OCR-hybrid cleared wide-panorama locks; blind 18%–20% crops eliminated locks while losing 9–10% more image area; small-sample calibration succeeded on External-58 but failed on AmalgaMatch | Exploratory |
 
-Table S1b records the exact calibrated operating cutoffs derived on cropped AmalgaMatch under Torr GRIC for both Youden's index and a 5% calibration false-positive rate (FPR). The 15-scene disjoint cutoffs (96 cropped pairs, holding out all 20 scenes appearing in the 40-pair synthetic multi-vendor cohort) govern Table 9 in the main text; the full-187 cutoffs govern external transfer in Table 13 and the 1,280 px transfer check.
+**Table S1c.** AmalgaMatch-187 crosswalk mapping six workflows, 19 specimen subclasses, 35 acquisition scenes, split assignments, and overlay classes.
 
-**Table S1b.** Calibrated per-matcher operating cutoffs on cropped AmalgaMatch (Torr GRIC, *τ* = 5.5 px) for all five active matchers and MA-ELoFTR.
+| Workflow | Pairs | Subclasses (19) | Fine scenes (35) | Train / Test (10 / 9 subclasses) | Overlay breakdown |
+|---|---:|---:|---:|---:|---|
+| DislocationCharacterization | 69 | 4 | 4 | 50 / 19 | 66 Velox bottom banners, 1 undocumented Ti~3~AlC~2~ scale bar, 2 bar-free |
+| FractureSurfaces | 6 | 1 | 3 | 6 / 0 | 6 C103 corner scale-bar pairs (1 pair shares corners on both images) |
+| Multiscale | 13 | 4 | 4 | 1 / 12 | 13 bar-free |
+| SameSlice | 26 | 3 | 7 | 5 / 21 | 26 bar-free |
+| SerialSectioning | 42 | 5 | 15 | 28 / 14 | 42 bar-free |
+| SlipPartitioning | 31 | 2 | 2 | 31 / 0 | 31 bar-free |
+| **Total** | **187** | **19** | **35** | **121 / 66** | **66 Velox + 6 C103 + 1 Ti~3~AlC~2~ + 114 bar-free = 187** |
 
-| Calibration set & criterion | Matcher | *S*~inl~ | *n*~inl~ / 2-stage | *G*~8×8~ | *S*~g~ | *n*~inl,*g*~ |
+*Note:* Automated path checks verify zero shared full image paths across the 10-training / 9-test subclass boundary and zero shared full image paths across the 15-scene calibration (96 pairs) and 20-scene synthetic (91 pairs) split. Because the 20 AmalgaMatch pairs used in the 40 × 5 synthetic suite span 12 specimen subclasses, end-to-end synthetic screening cutoffs exclude all 12 touched subclasses completely (leaving 93 calibration pairs across 7 disjoint subclasses). Across the 498-micrograph detection collection, 266 files belong to the development set (AmalgaMatch and External-58: 29 opaque, 8 overlaid corner boxes, 1 discovered Ti~3~AlC~2~ scale bar, 228 bar-free) and 232 belong to the locked holdout (157 opaque, 38 transparent, 6 overlaid corner boxes, 31 bar-free); by specimen domain, 449 are materials micrographs, 44 are biological SEM micrographs (Zeiss GeminiSEM 360 sensilla), and 5 are geological SEM micrographs (JEOL stromatolite controls).
+
+---
+
+## S2. Five-Seed Stochasticity, Real Velox Remediation, MA-ELoFTR Scale-Gap Diagnostics, and Calibrated Cutoffs
+
+Dense warp regressors sample correspondences stochastically during refinement, producing outcome flips across random seeds even on identical bar-free images (Fig. S1a; Table S2a). On the 67 real AmalgaMatch overlay pairs (66 Velox STEM pairs plus the 1 shared-corner C103 pair), cropping significantly increased MA-RoMa accuracy relative to raw inputs (+11.9 percentage points, pair-cluster 95% CI [+4.1, +20.5]), while paired differences between cropping, zero-edit masking, and matched-noise fill had 95% CIs spanning zero on all three dense matchers (Table S2a). On MA-ELoFTR, testing lower confidence thresholds (0.05) with either aspect-preserving long-side resizing or square stretching produced nearly identical accuracy on AmalgaMatch (4 to 6 of 187) and identical accuracy on External-58 (12 of 58: 12/21 on 2.0×-scale NIST IN625, 0/20 on 2.47×-scale NIST IN718, and 0/17 on CrossModal-17), showing that its low yield stems from Efficient LoFTR's scale-gap ceiling rather than solely from aspect-ratio distortion. Table S2b lists per-matcher calibrated screening cutoffs on remediated AmalgaMatch, including dense-matcher failure inlier inflation statistics showing why bar-free dense failures still accumulate thousands of geometric inliers.
+
+**Table S2a.** Five-seed stochasticity on 20 bar-free sham pairs, six-matcher remediation on 67 real Velox and C103 pairs (with pair-cluster 95% CIs), and MA-ELoFTR scale-gap diagnostics.
+
+| Experiment or cohort | Matcher | Outcome (mean ± SD or count) | Paired differences and detail |
+|---|---|---|---|
+| Sham five-seed flips (20 bar-free pairs) | MINIMA-SP+LG / MA-ELoFTR / MINIMA-LoFTR | 0.0% / 0.0% / 0.0% on identical inputs | Sham 8.6% crop: 0%, 0%, 5%; noise fill: 0%, 0%, 0% |
+| Sham five-seed flips (20 bar-free pairs) | MA-RoMa / RoMa v2 / MINIMA-RoMa | Identical: 12.5% / 3.8% / 2.5% | Sham 8.6% crop: 14.0%, 7.0%, 15.0%; noise fill: 20.0%, 7.0%, 15.0% |
+| Real 67 overlay pairs (locks: raw / mask / crop / fill) | MINIMA-SP+LG | 65 / 0 / 0 / 0 | Accurate ≤ 20 px: 0 / 6 / 4 / 7 |
+| Real 67 overlay pairs (locks: raw / mask / crop / fill) | MA-ELoFTR | 65 / 11 / 0 / 0 | Accurate ≤ 20 px: 0 / 0 / 2 / 1 |
+| Real 67 overlay pairs (locks: raw / mask / crop / fill) | MINIMA-LoFTR | 46 / 2 / 1 / 1 | Accurate ≤ 20 px: 0 / 2 / 4 / 0 |
+| Real 67 overlay pairs (locks: raw / mask / crop / fill) | MA-RoMa (5 seeds) | 28.8 ± 3.3 / 0 / 0 / 0 | Accurate: 4.6 / 10.6 / 12.4 / 12.4; crop − raw +11.9 pp [+4.1, +20.5], crop − mask +3.0 pp [−2.2, +8.6], crop − fill −0.4 pp [−3.7, +3.0] |
+| Real 67 overlay pairs (locks: raw / mask / crop / fill) | RoMa v2 (5 seeds) | 7.2 ± 1.5 / 0 / 0 / 0 | Accurate: 11.8 / 11.6 / 9.4 / 11.0; crop − raw −3.4 pp [−10.8, +3.0], crop − mask −3.4 pp [−10.8, +3.0], crop − fill −3.0 pp [−8.2, +1.1] |
+| Real 67 overlay pairs (locks: raw / mask / crop / fill) | MINIMA-RoMa (5 seeds) | 7.4 ± 0.9 / 0 / 0 / 0 | Accurate: 19.2 / 19.6 / 19.6 / 20.2; crop − raw +0.4 pp [−4.9, +6.0], crop − mask −0.8 pp [−7.1, +5.6], crop − fill −1.5 pp [−7.8, +4.9] |
+| MA-ELoFTR positive control (translation shifts) | MA-ELoFTR (threshold 0.20) | 100.0% within 5 px on (+120, +50) px shifts | 8,922–8,926 matches on 1,600 × 1,600 and 1,200 × 1,800 NIST BSE |
+| MA-ELoFTR resize and threshold ablation | Default (0.20) / 0.05 aspect-preserving / 0.05 square stretch | AmalgaMatch ≤ 20 px: 4 / 4 / 6 of 187 | External-58 ≤ 1% diagonal: 12 / 12 / 12 of 58 (12/21 IN625 at 2.0× scale, 0/20 IN718 at 2.47× scale, 0/17 CrossModal-17) |
+
+**Table S2b.** Calibrated per-matcher screening cutoffs on remediated AmalgaMatch (Torr GRIC, *τ* = 5.5 px) across all six neural matchers.
+
+| Calibration set and criterion | Matcher | *S*~inl~ | *n*~inl~ / 2-stage | *G*~8×8~ | *S*~g~ | *n*~inl,*g*~ |
 |---|---|---:|---:|---:|---:|---:|
-| **All 187 cropped (20 px, Youden / 5% FPR)** | | | | | | |
-| 20 px Youden / 5% FPR | MINIMA-SP+LG | 0.200 / 0.879 | 14 / 27 | 0.141 / 0.250 | 0.166 / 0.166 | 3.38 / 14.17 |
-| 20 px Youden / 5% FPR | MINIMA-LoFTR | 0.207 / 0.511 | 86 / 107 | 0.328 / 0.297 | 0.069 / 0.142 | 26.59 / 45.96 |
-| 20 px Youden / 5% FPR | MA-RoMa | 0.222 / 0.664 | 2,221 / 6,640 | 0.500 / 0.875 | 0.137 / 0.419 | 1,400.1 / 4,058.8 |
-| 20 px Youden / 5% FPR | RoMa v2 | 0.351 / 0.344 | 1,756 / 1,721 | 0.469 / 0.703 | 0.271 / 0.239 | 1,401.8 / 1,261.4 |
-| 20 px Youden / 5% FPR | MINIMA-RoMa | 0.245 / 0.571 | 2,446 / 5,712 | 0.609 / 1.000 | 0.223 / 0.484 | 2,425.5 / 5,166.5 |
-| 20 px Youden / 5% FPR | MA-ELoFTR* | 0.032 / 0.336 | 23 / 35 | 0.094 / 0.156 | 0.075 / 0.075 | 1.98 / 11.62 |
-| **All 187 cropped (1% diagonal, Youden / 5% FPR)** | | | | | | |
-| 1% diag Youden / 5% FPR | MINIMA-SP+LG | 0.026 / 0.879 | 6 / 13 | 0.078 / 0.141 | 0.041 / 0.166 | 1.25 / 3.31 |
-| 1% diag Youden / 5% FPR | MINIMA-LoFTR | 0.184 / 0.511 | 40 / 54 | 0.109 / 0.234 | 0.065 / 0.138 | 7.12 / 23.97 |
-| 1% diag Youden / 5% FPR | MA-RoMa | 0.128 / 0.215 | 1,282 / 2,148 | 0.469 / 0.469 | 0.052 / 0.106 | 663.3 / 1,072.1 |
-| 1% diag Youden / 5% FPR | RoMa v2 | 0.094 / 0.240 | 469 / 1,202 | 0.438 / 0.438 | 0.045 / 0.127 | 230.7 / 747.8 |
-| 1% diag Youden / 5% FPR | MINIMA-RoMa | 0.172 / 0.214 | 1,722 / 2,145 | 0.484 / 0.578 | 0.103 / 0.135 | 1,060.7 / 1,468.0 |
-| **15-scene disjoint (96 cropped pairs, 20 px, Youden / 5% FPR)** | | | | | | |
+| **All 187 remediated pairs (20 px, Youden / 5% FPR)** | | | | | | |
+| Youden / 5% FPR | MINIMA-SP+LG | 0.200 / 0.879 | 14 / 27 | 0.141 / 0.250 | 0.166 / 0.166 | 3.38 / 14.17 |
+| Youden / 5% FPR | MA-ELoFTR | 0.032 / 0.336 | 23 / 35 | 0.094 / 0.156 | 0.075 / 0.075 | 1.98 / 11.62 |
+| Youden / 5% FPR | MINIMA-LoFTR | 0.207 / 0.511 | 86 / 107 | 0.328 / 0.297 | 0.069 / 0.142 | 26.59 / 45.96 |
+| Youden / 5% FPR | MA-RoMa | 0.222 / 0.664 | 2,221 / 6,640 | 0.500 / 0.875 | 0.137 / 0.419 | 1,400.1 / 4,058.8 |
+| Youden / 5% FPR | RoMa v2 | 0.351 / 0.344 | 1,756 / 1,721 | 0.469 / 0.703 | 0.271 / 0.239 | 1,401.8 / 1,261.4 |
+| Youden / 5% FPR | MINIMA-RoMa | 0.245 / 0.571 | 2,446 / 5,712 | 0.609 / 1.000 | 0.223 / 0.484 | 2,425.5 / 5,166.5 |
+| **15-scene disjoint calibration (96 pairs, 20 px, Youden / 5% FPR)** | | | | | | |
 | Disjoint Youden / 5% FPR | MINIMA-SP+LG | 0.232 / 0.994 | 14 / 49 | 0.141 / 0.453 | 0.171 / 0.204 | 3.38 / 27.60 |
+| Disjoint Youden / 5% FPR | MA-ELoFTR | 0.032 / 0.227 | 23 / 81 | 0.094 / 0.250 | 0.005 / 0.035 | 7.04 / 37.05 |
 | Disjoint Youden / 5% FPR | MINIMA-LoFTR | 0.248 / 0.401 | 110 / 155 | 0.328 / 0.328 | 0.069 / 0.144 | 26.59 / 65.01 |
 | Disjoint Youden / 5% FPR | MA-RoMa | 0.095 / 0.889 | 951 / 8,894 | 0.516 / 0.953 | 0.055 / 0.617 | 880.1 / 6,122.8 |
 | Disjoint Youden / 5% FPR | RoMa v2 | 0.351 / 0.416 | 1,756 / 2,080 | 0.703 / 0.875 | 0.271 / 0.304 | 1,401.8 / 1,683.5 |
 | Disjoint Youden / 5% FPR | MINIMA-RoMa | 0.245 / 0.897 | 2,446 / 8,973 | 0.609 / ∞ | 0.223 / 0.765 | 1,321.6 / 7,755.0 |
 
-*Note:* The two-stage rule shares the calibrated *n*~inl~ cutoff because zero accurate calibration pairs exceeded *f*~border~ = 0.50. Asterisk marks MA-ELoFTR (6 cropped positives at 20 px). On 15-scene disjoint MINIMA-RoMa, the 5%-FPR *G*~8×8~ threshold reached ∞ (abstaining) because more than 5% of calibration failures achieved full 8×8 grid occupancy.
+*Note:* Dense-failure inlier inflation on remediated AmalgaMatch (valid fits with *ε* > 20 px vs. accurate-fit median *n*~inl~): MINIMA-SP+LG failure median 4 (P90 17, max 113; accurate median 106), MA-ELoFTR 5 (P90 20, max 294; accurate 582), MINIMA-LoFTR 13 (P90 72, max 295; accurate 299), MA-RoMa 584 (P90 4,229, max 9,798; accurate 4,103), RoMa v2 84 (P90 1,137, max 4,296; accurate 2,556), and MINIMA-RoMa 723 (P90 3,195, max 9,712; accurate 4,778).
 
-**Figure S1.** Dense-matcher five-seed stochasticity and spatial-score border-width sensitivity. **(a)** Mean outcome change rate relative to seed 0 across 20 bar-free sham pairs under identical unaltered inputs (seed-only variance), 8.6% sham cropping, and 8.6% sham matched-noise fill. **(b)** Raw AmalgaMatch *S*~g~ AUROC across outer border-band widths from 8% to 15% for all five active matchers (variations ≤ 0.005 AUROC).
-
----
-
-## S2. Model Selection by Geometry, End-to-End Threshold Sweep, 1,280 px Transfer, and Multi-Vendor Confusion Matrices
-
-Table S2a stratifies planar model selection (Torr GRIC, earlier unequal-set heuristic, affine-only, and homography-only) across normal-incidence STEM/TEM pairs (*n* = 69 DislocationCharacterization pairs) and 70°-tilted EBSD-containing workflows (*n* = 68 SameSlice and SerialSectioning pairs) on cropped AmalgaMatch. Affine fitting outperformed homography on normal-incidence STEM/TEM across all five active matchers (by 1–4 pairs), where perspective tilt is absent and two extra projective degrees of freedom overfit sparse dislocation textures. On 70°-tilted EBSD pairs, homography and Torr GRIC outperformed affine fitting across all five matchers (by 1–6 pairs), where foreshortening requires projective degrees of freedom. Overall, Torr GRIC changed model selection on 29.2–68.4% of raw pairs (46.1–72.7% cropped) relative to the earlier unequal-set heuristic while maintaining or improving aggregate accuracy.
-
-**Table S2a.** Geometric model selection stratified by imaging geometry on cropped AmalgaMatch (20 px) and External-58 (1% of diagonal).
-
-| Matcher | STEM/TEM normal (*n* = 69): GRIC / aff. / hom. / earlier | 70°-tilted EBSD (*n* = 68): GRIC / aff. / hom. / earlier | All AmalgaMatch (*n* = 187): GRIC / aff. / hom. / earlier | Raw / cropped family change (%) | External-58 (1% diag): GRIC / aff. / hom. / earlier |
-|---|---|---|---|---:|---|
-| MINIMA-SP+LG | 7 / 8 / 6 / 8 | 17 / 12 / 16 / 11 | 27 / 23 / 25 / 22 | 30.2 / 54.7 | 45 / 45 / 46 / 46 |
-| MINIMA-LoFTR | 7 / 7 / 6 / 8 | 23 / 20 / 25 / 20 | 34 / 31 / 34 / 31 | 40.0 / 50.3 | 46 / 46 / 45 / 45 |
-| MA-RoMa | 14 / 18 / 14 / 16 | 31 / 25 / 29 / 24 | 56 / 54 / 54 / 51 | 61.5 / 72.7 | 49 / 49 / 49 / 49 |
-| RoMa v2 | 12 / 14 / 12 / 13 | 9 / 8 / 8 / 7 | 25 / 27 / 24 / 24 | 68.4 / 69.5 | 46 / 46 / 47 / 46 |
-| MINIMA-RoMa | 23 / 26 / 22 / 24 | 29 / 27 / 29 / 28 | 57 / 58 / 56 / 57 | 65.8 / 72.2 | 48 / 48 / 48 / 48 |
-
-Table S2b reports the Phase 5 end-to-end MAGSAC++ threshold (*τ*) sweep across all five active matchers on cropped AmalgaMatch (187 pairs, 20 px) and External-58 (58 pairs, 1% of diagonal), comparing *τ* = 5.5 native px, 10.0 native px, 2.0 matcher pixels, and 0.3% of the source diagonal (plotted in Fig. S2b). Widening *τ* from 5.5 px to 0.3% of the diagonal raised cropped AmalgaMatch successes on four of five matchers (by 3–9 pairs, including +9 on MA-RoMa and +9 on MINIMA-RoMa), but reduced quality-control AUROC across every active matcher and every score (*S*~inl~, two-stage, *S*~g~, and *n*~inl,*g*~) because looser inlier tolerances admit false correspondences on failed pairs. On External-58, accuracy changed by 0–1 pair while AUROCs remained 0.973–1.000. Setting *τ* = 5.5 px as the primary default therefore preserves peak discrimination when automated batch screening is prioritized, whereas 0.3% of the diagonal is an option when maximizing recall on high-resolution micrographs under visual review.
-
-**Table S2b.** End-to-end MAGSAC++ threshold (*τ*) sweep across all five active matchers on cropped AmalgaMatch (187 pairs, 20 px) and External-58 (58 pairs, 1% of diagonal).
-
-| Matcher | *τ* setting | AM 20 px successes | AM 2-stage AUROC | AM *n*~inl,*g*~ AUROC | AM *S*~g~ AUROC | Ext-58 1% successes | Ext-58 2-stage AUROC |
-|---|---|---:|---:|---:|---:|---:|---:|
-| MINIMA-SP+LG | 5.5 px / 10.0 px / 2 matcher px / 0.3% diag | 27 / 28 / 28 / 30 | 0.982 / 0.988 / 0.982 / 0.980 | 0.984 / 0.988 / 0.982 / 0.982 | 0.956 / 0.983 / 0.956 / 0.975 | 45 / 46 / 45 / 46 | 0.995 / 1.000 / 0.992 / 1.000 |
-| MINIMA-LoFTR | 5.5 px / 10.0 px / 2 matcher px / 0.3% diag | 34 / 40 / 42 / 41 | 0.945 / 0.923 / 0.917 / 0.938 | 0.949 / 0.929 / 0.926 / 0.944 | 0.905 / 0.898 / 0.905 / 0.929 | 46 / 47 / 46 / 47 | 0.994 / 1.000 / 0.984 / 1.000 |
-| MA-RoMa | 5.5 px / 10.0 px / 2 matcher px / 0.3% diag | 50 / 54 / 56 / 59 | 0.901 / 0.894 / 0.879 / 0.873 | 0.904 / 0.904 / 0.886 / 0.878 | 0.905 / 0.902 / 0.887 / 0.878 | 49 / 49 / 49 / 50 | 0.996 / 0.998 / 0.996 / 1.000 |
-| RoMa v2 | 5.5 px / 10.0 px / 2 matcher px / 0.3% diag | 26 / 25 / 24 / 26 | 0.949 / 0.952 / 0.951 / 0.936 | 0.952 / 0.957 / 0.953 / 0.938 | 0.953 / 0.958 / 0.953 / 0.939 | 46 / 47 / 46 / 47 | 0.998 / 1.000 / 0.998 / 1.000 |
-| MINIMA-RoMa | 5.5 px / 10.0 px / 2 matcher px / 0.3% diag | 58 / 64 / 63 / 67 | 0.917 / 0.917 / 0.896 / 0.892 | 0.917 / 0.913 / 0.891 / 0.886 | 0.919 / 0.916 / 0.892 / 0.889 | 48 / 48 / 48 / 49 | 0.973 / 0.960 / 0.977 / 0.996 |
-
-*Note:* Dense-matcher 5.5 px counts in Phase 5 differ by 0–6 pairs from Phase 4 single-seed counts (e.g., MA-RoMa 50 vs. 56) due to fresh GPU process seeds on borderline pairs, consistent with Section S1; all four *τ* settings within each matcher ran under the same paired Phase 5 seed.
-
-Table S2c summarizes the 1,280 px high-resolution input runs (30 AmalgaMatch pairs, including 10 raw/cropped STEM pairs), transferring the standard 832 px Youden cutoffs without recalibration, alongside coarse-to-fine zoom refinement on cropped MA-RoMa. At 1,280 px, 5 of 10 raw STEM pairs still locked on MA-RoMa (1 of 10 on MINIMA-RoMa) and 0 of 10 locked after cropping; applying 832 px two-stage cutoffs directly cut raw false accepts on MA-RoMa in half (from 8 with *S*~inl~ to 4 with two-stage) while matching recall (12 of 15).
-
-**Table S2c.** High-resolution (1,280 px) input check with 832 px Youden cutoff transfer and coarse-to-fine zoom refinement (Torr GRIC).
-
-| Experiment & cohort | Matcher | 20 px / 1% diag successes | Raw locks | *S*~g~ AUROC (20 px / 1% diag) | 832 px cutoff transfer (20 px TP/accepted; FP) |
-|---|---|---:|---:|---|---|
-| 1,280 px raw (30 AM pairs, incl. 10 STEM) | MA-RoMa | 15 / 19 of 30 | 5 of 10 | 0.929 / 0.976 | *S*~inl~: 12/20 (8 FP); 2-stage: 12/16 (4 FP); *S*~g~: 13/17 (4 FP) |
-| 1,280 px cropped STEM (10 pairs) | MA-RoMa | 2 / 6 of 10 | 0 of 10 | 0.750 / 0.917 | *S*~inl~: 1/2 (1 FP); 2-stage: 1/2 (1 FP); *S*~g~: 1/2 (1 FP) |
-| 1,280 px raw (30 AM pairs, incl. 10 STEM) | MINIMA-RoMa | 15 / 20 of 30 | 1 of 10 | 0.911 / 0.905 | *S*~inl~: 13/18 (5 FP); 2-stage: 13/18 (5 FP); *S*~g~: 12/15 (3 FP) |
-| 1,280 px cropped STEM (10 pairs) | MINIMA-RoMa | 3 / 6 of 10 | 0 of 10 | 0.952 / 1.000 | *S*~inl~: 3/4 (1 FP); 2-stage: 3/4 (1 FP); *S*~g~: 1/1 (0 FP) |
-| Coarse-to-fine zoom (67 cropped overlay) | MA-RoMa | 13 / 36 of 67 | 0 of 67 | 0.755 / 0.945 | Zoom did not increase locks; 1% diag AUROC 0.945 |
-| Coarse-to-fine zoom (20 Multiscale/Slip) | MA-RoMa | 2 / 2 of 20 | 0 of 20 | 1.000 / 1.000 | Clean rejection on scale-mismatch failures |
-
-Table S2d reports the complete scene-disjoint confusion matrices for every style in the 40-pair synthetic multi-vendor cohort across the five active matchers (200 runs per style; 1,000 pooled across the five vendor bar styles), separating lock false accepts (FP~lock~) from ordinary-failure false accepts (FP~ord~).
-
-**Table S2d.** Scene-disjoint confusion matrices (TP / FP~lock~ / FP~ord~ / FN / TN) on the 40-pair synthetic multi-vendor suite (five active matchers, 200 runs per style, 15-scene disjoint Youden cutoffs).
-
-| Style (positives / locks of 200) | *S*~inl~ | *n*~inl~ | *G*~8×8~ | 2-stage | *S*~g~ | *n*~inl,*g*~ |
-|---|---|---|---|---|---|---|
-| Clean unaltered (85 / 0) | 67/0/22 / 18/93 | 77/0/17 / 8/98 | 75/0/11 / 10/104 | 77/0/17 / 8/98 | 74/0/12 / 11/103 | 79/0/14 / 6/101 |
-| Blank bar control (92 / 0) | 70/0/21 / 22/87 | 79/0/20 / 13/88 | 75/0/10 / 17/98 | 79/0/20 / 13/88 | 74/0/11 / 18/97 | 83/0/15 / 9/93 |
-| Independent texture (91 / 0) | 66/0/17 / 25/92 | 77/0/15 / 14/94 | 75/0/9 / 16/100 | 77/0/13 / 14/96 | 71/0/12 / 20/97 | 82/0/15 / 9/94 |
-| Shared texture, non-text (79 / 25) | 65/11/24 / 14/86 | 73/8/19 / 6/94 | 68/1/6 / 11/114 | 72/1/11 / 7/109 | 66/1/8 / 13/112 | 74/1/13 / 5/107 |
-| Velox identical (72 / 40) | 61/24/37 / 11/67 | 67/26/35 / 5/67 | 58/7/17 / 14/104 | 66/1/6 / 6/121 | 59/1/6 / 13/121 | 66/2/12 / 6/114 |
-| Zeiss identical (65 / 53) | 54/37/33 / 11/65 | 58/40/38 / 7/57 | 53/11/13 / 12/111 | 57/1/6 / 8/128 | 55/3/6 / 10/126 | 58/3/16 / 7/116 |
-| Zeiss differing text (72 / 30) | 57/22/43 / 15/63 | 64/22/47 / 8/59 | 60/5/13 / 12/110 | 61/1/8 / 11/119 | 57/1/7 / 15/120 | 66/2/12 / 6/114 |
-| JEOL identical (78 / 12) | 61/11/47 / 17/64 | 72/11/43 / 6/68 | 68/1/16 / 10/105 | 72/1/10 / 6/111 | 65/2/10 / 13/110 | 74/2/14 / 4/106 |
-| TESCAN 3-line (64 / 66) | 53/46/38 / 11/52 | 55/48/41 / 9/47 | 49/11/16 / 15/109 | 54/2/8 / 10/126 | 52/1/8 / 12/127 | 54/3/14 / 10/119 |
-| Pooled 5 vendor bars (351 / 201 of 1,000) | 286/140/198 / 65/311 | 316/147/204 / 35/298 | 288/35/75 / 63/539 | 310/6/38 / 41/605 | 288/8/37 / 63/604 | 318/12/68 / 33/569 |
-| Floating interior + corner logo (87 / 22) | 63/12/32 / 24/69 | 77/12/26 / 10/75 | 72/3/10 / 15/100 | 77/11/26 / 10/76 | 65/8/13 / 22/92 | 76/8/19 / 11/86 |
+**Figure S1.** Five-seed stochasticity on bar-free sham pairs and border-gate false rejections on edge-localized microstructures. **(a)** Mean outcome change rate relative to seed 0 across 20 bar-free sham pairs under identical inputs, 8.6% sham cropping, and 8.6% sham noise fill. **(b)** Border-gate trigger rate on the 96 raw non-overlapping locks versus false-rejection rate across 118 accurate fits on 24 bar-free edge-localized controls for outer border widths (12%, 15%, 18%, 20%) and inlier collinearity (< 0.04).
 
 ---
 
-## S3. Extended Quality-Control Ablations, Stratified Raw AUROCs, and Post-Warp Appearance Baselines
+## S3. Five-Seed Paired Dense Remediation, Asymmetric Controls, and Per-Matcher Real-Vendor Breakdowns
 
-Tables S3a and S3b supplement Table 12 of the main text with component ablations (*S*~sp~, *S*~bg~, *A*~hull~), AURC, planar-feasible 156-pair AUROCs (excluding the 31 non-planar pairs verified by direct nonlinear optimization), raw AUROCs stratified by failure type (shortcut locks vs. ordinary finite-fit failures), border-width sensitivity from 8% to 15% (Fig. S1b), hull-area exponent sensitivity, finite-fit residual checks (confirming −*R*~res~ + +*R*~res~ = 1.000 identically after excluding invalid fits), Phase 3 cycle consistency (−*C*~cyc~) and 90° equivariance (−*E*~90~), post-warp mutual information (MI) and normalized gradient fields (NGF) up to 1,024 px with CLAHE, and full MA-ELoFTR rows.
+On the 24-pair × 4-vendor five-seed dense comparison (Table S3a), OCR-hybrid cropping exceeded correspondence masking by 4.0 to 5.2 percentage points, though all pair-cluster 95% CIs included zero; cropping and matched-noise fill stayed within −0.4 to +1.5 percentage points (all CIs included zero). Asymmetric controls (Table S3b) demonstrate why matching locks are concentrated in same-instrument dual-banner workflows: mismatched-vendor and single-sided banners produced 0/200 frame locks and only 3/200 outer-12% border triggers. Table S3c disaggregates raw banner-dominated fits and union locks by matcher and vendor across the three real multi-vendor cohorts, showing that all 15/114 raw banner-dominated fits on the 19 overlapping pairs arose from sparse and semi-dense matchers (0/57 across the three dense matchers), whereas all six matchers locked heavily on non-overlapping negatives.
 
-**Table S3a.** Area under the risk–coverage curve (AURC, lower is better), planar-feasible 156-pair AUROC, and raw AUROC stratified by failure mode on AmalgaMatch (20 px tolerance, Torr GRIC).
+**Table S3a.** Five-seed 24-pair × 4-vendor dense remediation: mean ± SD accurate alignments (of 96), mean union locks, and pair-cluster 95% CIs for paired accuracy differences (in percentage points, pp).
 
-| Matcher (condition) | AURC: *S*~inl~ / *n*~inl~ / 2-stage / *S*~g~ / *n*~inl,*g*~ | Planar-156 AUROC: *S*~inl~ / *n*~inl~ / 2-stage / *n*~inl,*g*~ | Raw AUROC vs. lock: *S*~inl~ / *n*~inl~ / *G*~8×8~ / 2-stage / *n*~inl,*g*~ | Raw AUROC vs. ordinary finite: *S*~inl~ / *n*~inl~ / *G*~8×8~ / 2-stage / *n*~inl,*g*~ |
+| Dense matcher | Raw accurate (±SD) / locks | Mask accurate (±SD) / locks | Crop accurate (±SD) / locks | Fill accurate (±SD) / locks | Crop − Mask Δ [95% CI] | Crop − Fill Δ [95% CI] |
+|---|---:|---:|---:|---:|---:|---:|
+| MA-RoMa | 27.6 ± 1.7 / 52.0 | 30.4 ± 0.6 / 0.8 | 34.2 ± 1.3 / 8.0 | 32.8 ± 1.8 / 10.2 | +4.0 pp [+0.0, +10.8] | +1.5 pp [−5.2, +9.8] |
+| RoMa v2 | 22.4 ± 2.7 / 32.2 | 20.6 ± 0.9 / 4.8 | 25.2 ± 1.3 / 3.2 | 23.8 ± 1.5 / 4.2 | +4.8 pp [−1.5, +13.5] | +1.5 pp [−10.0, +13.5] |
+| MINIMA-RoMa | 33.4 ± 0.9 / 21.0 | 27.8 ± 2.0 / 1.4 | 32.8 ± 1.1 / 1.0 | 33.2 ± 1.1 / 1.8 | +5.2 pp [−6.7, +18.5] | −0.4 pp [−7.3, +7.3] |
+
+*Note:* Untiled 640-px OCR-hybrid was used in this five-seed sweep; residual locks concentrated on wide AF9628 panoramas where native-resolution edge tiling removes the failure (Table 5 in the main text).
+
+**Table S3b.** Asymmetric and fixed-pixel banner controls on 40 pairs (200 runs per condition across the five active matchers).
+
+| Condition (200 runs each) | Accurate (≤ 20 px) | Frame locks | Border triggers (*f*~border,12~ > 0.50) | Frame ∪ border | Disjoint *S*~inl~ accepted |
+|---|---:|---:|---:|---:|---:|
+| Fixed-pixel TESCAN (90 px) | 91 | 2 | 28 | 28 | 13 |
+| Fixed-pixel Zeiss (81 px) | 88 | 1 | 20 | 20 | 8 |
+| Mismatched Zeiss and TESCAN | 90 | 0 | 3 | 3 | 2 |
+| Single-sided Zeiss (raw) | 89 | 0 | 3 | 3 | 1 |
+| Single-sided Zeiss (cropped) | 87 | 0 | 4 | 4 | 0 |
+
+*Note:* Border triggers reflect *f*~border,12~ > 0.50 rather than independent ground-truth banner masks; two-stage screening rejects *f*~border,12~ > 0.50 by construction and is therefore omitted from this table.
+
+**Table S3c.** Per-matcher by per-vendor raw lock breakdown across real overlapping (3 vendors, banner-dominated fits), real non-overlapping (4 vendors, union locks), and contrast-perturbed ground-truth (5 vendors, union locks) cohorts.
+
+| Cohort and vendor subset | Pairs | MINIMA-SP+LG | MA-ELoFTR | MINIMA-LoFTR | MA-RoMa | RoMa v2 | MINIMA-RoMa | All-6 total |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Real 3-vendor overlapping (banner-dominated fits)** | | | | | | | | |
+| Zeiss Crossbeam Ni micropillars | 8 | 1/8 | 0/8 | 0/8 | 0/8 | 0/8 | 0/8 | 1/48 |
+| FEI DualBeam cement ablation | 5 | 0/5 | 2/5 | 0/5 | 0/5 | 0/5 | 0/5 | 2/30 |
+| FEI DualBeam C~3~S beam damage | 3 | 3/3 | 2/3 | 1/3 | 0/3 | 0/3 | 0/3 | 6/18 |
+| Hitachi S4800 multi-kV transparent | 3 | 2/3 | 2/3 | 2/3 | 0/3 | 0/3 | 0/3 | 6/18 |
+| **Real 4-vendor non-overlapping (union locks)** | | | | | | | | |
+| Zeiss SUPRA biocarbon | 6 | 6/6 | 6/6 | 6/6 | 5/6 | 2/6 | 5/6 | 30/36 |
+| TESCAN LYRA3 metal alloys | 6 | 5/6 | 5/6 | 5/6 | 2/6 | 4/6 | 5/6 | 26/36 |
+| TESCAN Vega (17%-tall 4-line bar) | 3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 18/18 |
+| JEOL JSM-IT500HR solid bar | 3 | 2/3 | 3/3 | 3/3 | 0/3 | 0/3 | 0/3 | 8/18 |
+| JEOL Nd-Fe-B transparent overlay | 3 | 2/3 | 0/3 | 1/3 | 0/3 | 0/3 | 0/3 | 3/18 |
+| FEI Helios Mg micropillars | 3 | 3/3 | 3/3 | 3/3 | 2/3 | 0/3 | 0/3 | 11/18 |
+| **Contrast-perturbed 5-vendor GT (union locks)** | | | | | | | | |
+| FEI Helios (79 px bar) | 6 | 6/6 | 6/6 | 6/6 | 0/6 | 2/6 | 0/6 | 20/36 |
+| Zeiss SUPRA (81 px bar) | 6 | 0/6 | 6/6 | 0/6 | 0/6 | 0/6 | 0/6 | 6/36 |
+| TESCAN LYRA3 (90 px bar) | 6 | 4/6 | 6/6 | 0/6 | 0/6 | 0/6 | 0/6 | 10/36 |
+| TESCAN Vega (158 px / 17% bar) | 6 | 3/6 | 6/6 | 3/6 | 0/6 | 0/6 | 0/6 | 12/36 |
+| JEOL JSM-IT500HR (64 px bar) | 6 | 1/6 | 6/6 | 0/6 | 0/6 | 0/6 | 0/6 | 7/36 |
+| Hitachi S4800 solid (120 px bar) | 5 | 0/5 | 5/5 | 1/5 | 0/5 | 1/5 | 0/5 | 7/30 |
+
+*Note:* Interior CLAHE-ECC motion estimation on the 19 overlapping pairs identified 12 pairs with estimated specimen drift > 20 px and 7 with drift ≤ 20 px; 7 of the 15 raw banner-dominated fits occurred on > 20 px drifting pairs, including verified 48.0 px drift on FEI C~3~S pair 3 (interior normalized cross-correlation rose from 0.165 to 0.821), where MINIMA-SP+LG (0.002 px frame error) and MA-ELoFTR (8.89 px) locked onto the stationary 70 px banner.
+
+---
+
+## S4. Geometric Model Selection, High-Resolution Transfer, and Decoupled Threshold Sweeps
+
+Normal-incidence STEM and TEM pairs (*n* = 69) retained 0 to 4 more accurate alignments under 6-DoF affine fitting than under homography or adapted GRIC across the five active matchers (for example, MA-RoMa 18 affine vs. 14 GRIC; MINIMA-RoMa 26 vs. 23; MINIMA-LoFTR tied at 7 vs. 7; Table S4a). This occurs because GRIC's complexity gap 2 ln(4*N*) grows slowly from 11.98 at *N* = 100 correspondences (equivalent to 3.0 outlier-vs-inlier flips) to 16.59 at *N* = 1,000 (4.15 flips), 19.81 at *N* = 5,000 (4.95 flips), and 21.19 at *N* = 10,000 (5.30 flips), allowing dense correspondence sets to select homography on planar STEM scenes. On 70°-tilted EBSD pairs (*n* = 68), homography and GRIC gained 0 to 6 alignments over affine (with RoMa v2 tied at 8 vs. 8 for homography and affine). Deterministic MINIMA-SP+LG (27 in Table S4a vs. 29 in main Table 7) and MINIMA-LoFTR (34 vs. 35) shifted by 1–2 pairs between fixed exact-crop runs and automated OCR-hybrid runs due to a 6 px deeper Velox crop moving borderline MoTaTiZrHf pairs across 20 px and MAGSAC++ random-sample variation on one borderline AF9628 pair each.
+
+Table S4b separates in-sample precision–recall envelopes (oracle thresholds attaining ≥ 85% precision on AmalgaMatch-187 across the five active matchers, Fig. S2b) from out-of-sample thresholds selected on the 10 training subclasses and applied to the 9 held-out subclasses. Out of sample at ≥ 85% calibration precision, sparse MINIMA-SP+LG and semi-dense MINIMA-LoFTR accepted 16/24 and 16/30 held-out positives at 100% precision under decoupled *τ*~fit~ = 0.3% diagonal and *τ*~QC~ = 2 matcher px, whereas dense MA-RoMa and MINIMA-RoMa abstained at every tested threshold because bar-free training failures still exceeded 8,000 inliers. At 1,280 px input resolution (30 AmalgaMatch pairs, including 10 STEM pairs), 5/10 raw STEM pairs still locked on MA-RoMa (1/10 on MINIMA-RoMa) and 0/10 locked after cropping; transferring 832 px two-stage cutoffs reduced raw MA-RoMa false acceptances from 8 (*S*~inl~) to 4 (12/16 accepted accurate vs. 12/20).
+
+**Table S4a.** Geometric model selection stratified by imaging geometry on cropped AmalgaMatch (20 px) and External-58 (1% diagonal) across the five active matchers.
+
+| Matcher | Normal-incidence STEM/TEM (*n* = 69): GRIC / affine / homography | 70°-tilted EBSD (*n* = 68): GRIC / affine / homography | All AmalgaMatch (*n* = 187): GRIC / affine / homography | External-58 (1% diagonal): GRIC / affine / homography |
 |---|---|---|---|---|
-| **Raw micrographs (187 pairs)** | | | | |
-| MINIMA-SP+LG (23 pos, 65 lock, 58 ins.) | 0.824 / 0.781 / 0.623 / 0.627 / 0.623 | 0.622 / 0.727 / 0.999 / 0.999 | 0.209 / 0.280 / 1.000 / 1.000 / 1.000 | 0.702 / 0.977 / 0.997 / 0.994 / 0.995 |
-| MA-ELoFTR* (4 pos, 65 lock, 9 ins.) | 0.975 / 0.915 / 0.900 / 0.913 / 0.900 | 0.686 / 0.916 / 0.998 / 0.998 | 0.315 / 0.750 / 1.000 / 1.000 / 1.000 | 0.846 / 0.995 / 1.000 / 0.998 / 0.998 |
-| MINIMA-LoFTR (30 pos, 46 lock, 7 ins.) | 0.762 / 0.653 / 0.556 / 0.580 / 0.559 | 0.593 / 0.812 / 0.990 / 0.986 | 0.296 / 0.564 / 0.989 / 1.000 / 0.995 | 0.695 / 0.899 / 0.986 / 0.982 / 0.976 |
-| MA-RoMa (49 pos, 25 lock, 0 ins.) | 0.511 / 0.511 / 0.449 / 0.438 / 0.437 | 0.813 / 0.813 / 0.925 / 0.934 | 0.710 / 0.710 / 0.996 / 1.000 / 0.998 | 0.879 / 0.879 / 0.912 / 0.925 / 0.933 |
-| RoMa v2 (28 pos, 7 lock, 0 ins.) | 0.612 / 0.612 / 0.612 / 0.606 / 0.607 | 0.943 / 0.943 / 0.943 / 0.950 | 1.000 / 1.000 / 1.000 / 1.000 / 1.000 | 0.948 / 0.948 / 0.962 / 0.948 / 0.955 |
-| MINIMA-RoMa (56 pos, 7 lock, 0 ins.) | 0.428 / 0.428 / 0.428 / 0.422 / 0.424 | 0.891 / 0.891 / 0.891 / 0.892 | 1.000 / 1.000 / 1.000 / 1.000 / 1.000 | 0.909 / 0.909 / 0.908 / 0.909 / 0.911 |
-| **Cropped micrographs (187 pairs)** | | | | |
-| MINIMA-SP+LG (27 pos) | 0.713 / 0.593 / 0.593 / 0.612 / 0.591 | 0.808 / 0.982 / 0.982 / 0.984 | — | — |
-| MA-ELoFTR* (6 pos) | 0.938 / 0.873 / 0.887 / 0.902 / 0.880 | 0.808 / 0.976 / 0.824 / 0.941 | — | — |
-| MINIMA-LoFTR (34 pos) | 0.649 / 0.544 / 0.543 / 0.574 / 0.541 | 0.767 / 0.944 / 0.944 / 0.949 | — | — |
-| MA-RoMa (56 pos) | 0.454 / 0.454 / 0.454 / 0.441 / 0.439 | 0.846 / 0.846 / 0.846 / 0.858 | — | — |
-| RoMa v2 (25 pos) | 0.635 / 0.635 / 0.635 / 0.632 / 0.633 | 0.956 / 0.956 / 0.956 / 0.960 | — | — |
-| MINIMA-RoMa (57 pos) | 0.422 / 0.422 / 0.422 / 0.422 / 0.422 | 0.891 / 0.891 / 0.891 / 0.887 | — | — |
+| MINIMA-SP+LG | 7 / 8 / 6 | 17 / 12 / 16 | 27 / 23 / 25 | 45 / 45 / 46 |
+| MINIMA-LoFTR | 7 / 7 / 6 | 23 / 20 / 25 | 34 / 31 / 34 | 46 / 46 / 45 |
+| MA-RoMa | 14 / 18 / 14 | 31 / 25 / 29 | 56 / 54 / 54 | 49 / 49 / 49 |
+| RoMa v2 | 12 / 14 / 12 | 9 / 8 / 8 | 25 / 27 / 24 | 46 / 46 / 47 |
+| MINIMA-RoMa | 23 / 26 / 22 | 29 / 27 / 29 | 57 / 58 / 56 | 48 / 48 / 48 |
 
-*Note:* Full 187-pair AUROCs for MA-ELoFTR (asterisk; 4 raw / 6 cropped positives): raw *S*~inl~ 0.665, *n*~inl~ 0.908, *G*~8×8~ 1.000, 2-stage 0.999, *S*~g~ 0.978, *n*~inl,g~ 0.999; cropped *S*~inl~ 0.819, *n*~inl~ 0.980, *G*~8×8~ 0.956, 2-stage 0.827, *S*~g~ 0.864, *n*~inl,g~ 0.950.
+**Table S4b.** Five-seed decoupled *τ*~fit~ × *τ*~QC~ precision–recall envelope (oracle threshold at ≥ 85% precision on AmalgaMatch-187 and ≥ 90% on External-58) and out-of-sample subclass-disjoint (10 training to 9 test subclasses) validation.
 
-**Table S3b.** Component ablations, border-width and exponent sensitivity, finite-fit residual checks, Phase 3 cycle/90° checks, and post-warp MI/NGF baselines on AmalgaMatch (187 pairs, 20 px).
+| Matcher | Cohort (target prec.) | 5.5 px coupled: Acc. / AUROC / Envelope TP | 2 matcher px coupled: Acc. / AUROC / Envelope TP | 0.3% diag coupled: Acc. / AUROC / Envelope TP | 0.3% fit / 2 matcher px QC: Envelope TP | Subclass-disjoint 0.3% / 2 mat. px (test TP / test pos, prec.) |
+|---|---|---:|---:|---:|---:|---:|
+| MINIMA-SP+LG | AmalgaMatch (≥ 85%) | 29.0 / 0.990 / 26.0 | 30.0 / 0.983 / 25.0 | 30.0 / 0.981 / 25.0 | 23.0 | 16/24 (100.0%) |
+| MA-ELoFTR | AmalgaMatch (≥ 85%) | 5.0 / 0.989 / 3.0 | 5.0 / 0.982 / 3.0 | 5.0 / 0.980 / 3.0 | 3.0 | 0/4 (abstained) |
+| MINIMA-LoFTR | AmalgaMatch (≥ 85%) | 35.0 / 0.942 / 24.0 | 40.0 / 0.927 / 28.0 | 42.0 / 0.929 / 28.0 | 29.0 | 16/30 (100.0%) |
+| MA-RoMa | AmalgaMatch (≥ 85%) | 55.4 / 0.894 / 5.0 | 57.2 / 0.875 / 4.8 | 58.8 / 0.872 / 11.6 | 5.0 | 0/36 (abstained) |
+| RoMa v2 | AmalgaMatch (≥ 85%) | 23.4 / 0.958 / 16.2 | 23.8 / 0.952 / 13.0 | 23.6 / 0.946 / 13.2 | 13.0 | 0/11 (abstained)^a^ |
+| MINIMA-RoMa | AmalgaMatch (≥ 85%) | 59.6 / 0.913 / 6.2 | 63.2 / 0.893 / 14.6 | 65.4 / 0.890 / 8.2 | 13.2 | 0/34 (abstained) |
+| MINIMA-SP+LG | External-58 (≥ 90%) | 46.0 / 1.000 / 46.0 | 46.0 / 1.000 / 46.0 | 46.0 / 1.000 / 46.0 | 46.0 | — |
+| MA-ELoFTR | External-58 (≥ 90%) | 12.0 / 0.982 / 10.0 | 12.0 / 0.982 / 10.0 | 12.0 / 0.991 / 11.0 | 11.0 | — |
+| MINIMA-LoFTR | External-58 (≥ 90%) | 46.0 / 0.996 / 46.0 | 46.0 / 0.984 / 46.0 | 47.0 / 1.000 / 47.0 | 47.0 | — |
+| MA-RoMa | External-58 (≥ 90%) | 49.6 / 0.989 / 49.6 | 49.6 / 0.991 / 49.6 | 49.6 / 0.998 / 49.6 | 49.6 | — |
+| RoMa v2 | External-58 (≥ 90%) | 45.8 / 0.999 / 45.8 | 46.0 / 0.999 / 46.0 | 46.6 / 0.999 / 46.6 | 46.6 | — |
+| MINIMA-RoMa | External-58 (≥ 90%) | 48.0 / 0.978 / 48.0 | 48.0 / 0.975 / 48.0 | 48.2 / 0.979 / 48.2 | 48.2 | — |
 
-| Matcher | *S*~sp~ / *S*~bg~ / *A*~hull~ | *S*~g~ border 8/10/12/15% | *S*~g~ exp 0.25/0.5/1.0 | Finite-fit −*R*~res~ / +*R*~res~ (*n*~inv~) | Phase 3 −*C*~cyc~ / −*E*~90~ | Post-warp MI 512 / 1024 / +CLAHE | Post-warp NGF 512 / 1024 / +CLAHE |
-|---|---|---|---|---|---|---|---|
-| **Raw micrographs** | | | | | | | |
-| MINIMA-SP+LG | 0.920 / 0.933 / 0.994 | 0.996 / 0.995 / 0.994 / 0.995 | 0.978 / 0.994 / 0.998 | 0.046 / 0.954 (58) | 0.607 / 0.622 | 0.592 / 0.592 / 0.636 | 0.893 / 0.895 / 0.926 |
-| MA-ELoFTR* | 0.917 / 0.902 / 0.986 | 0.977 / 0.977 / 0.978 / 0.978 | 0.947 / 0.978 / 0.993 | 0.024 / 0.976 (9) | 0.640 / 0.554 | 0.564 / 0.582 / 0.563 | 0.715 / 0.711 / 0.810 |
-| MINIMA-LoFTR | 0.753 / 0.878 / 0.932 | 0.952 / 0.951 / 0.950 / 0.949 | 0.925 / 0.950 / 0.969 | 0.102 / 0.898 (7) | 0.833 / 0.609 | 0.433 / 0.434 / 0.494 | 0.838 / 0.833 / 0.861 |
-| MA-RoMa | 0.892 / 0.942 / 0.856 | 0.942 / 0.942 / 0.943 / 0.944 | 0.944 / 0.943 / 0.940 | 0.458 / 0.542 (0) | 0.815 / 0.588 | 0.542 / 0.548 / 0.599 | 0.640 / 0.622 / 0.633 |
-| RoMa v2 | 0.958 / 0.951 / 0.963 | 0.958 / 0.959 / 0.959 / 0.959 | 0.956 / 0.959 / 0.963 | 0.460 / 0.540 (0) | 0.904 / 0.781 | 0.726 / 0.731 / 0.760 | 0.732 / 0.727 / 0.765 |
-| MINIMA-RoMa | 0.920 / 0.910 / 0.885 | 0.919 / 0.918 / 0.917 / 0.915 | 0.915 / 0.917 / 0.919 | 0.543 / 0.457 (0) | 0.852 / 0.474 | 0.580 / 0.582 / 0.594 | 0.664 / 0.687 / 0.708 |
-| **Cropped micrographs** | | | | | | | |
-| MINIMA-SP+LG | 0.960 / 0.823 / 0.977 | 0.959 / 0.957 / 0.956 / 0.960 | 0.912 / 0.956 / 0.978 | 0.095 / 0.905 (59) | 0.905 / 0.625 | 0.748 / 0.756 / 0.818 | 0.890 / 0.897 / 0.930 |
-| MA-ELoFTR* | 0.922 / 0.731 / 0.976 | 0.918 / 0.889 / 0.864 / 0.805 | 0.807 / 0.864 / 0.925 | 0.092 / 0.908 (9) | 0.970 / 0.573 | 0.656 / 0.678 / 0.729 | 0.676 / 0.644 / 0.719 |
-| MINIMA-LoFTR | 0.901 / 0.806 / 0.938 | 0.907 / 0.907 / 0.905 / 0.906 | 0.871 / 0.905 / 0.933 | 0.200 / 0.800 (6) | 0.917 / 0.596 | 0.567 / 0.574 / 0.642 | 0.824 / 0.831 / 0.863 |
-| MA-RoMa | 0.883 / 0.876 / 0.829 | 0.885 / 0.885 / 0.885 / 0.884 | 0.883 / 0.885 / 0.884 | 0.611 / 0.389 (0) | 0.844 / 0.636 | 0.614 / 0.628 / 0.681 | 0.662 / 0.661 / 0.671 |
-| RoMa v2 | 0.966 / 0.964 / 0.954 | 0.967 / 0.967 / 0.967 / 0.966 | 0.966 / 0.967 / 0.969 | 0.464 / 0.536 (0) | 0.918 / 0.779 | 0.741 / 0.753 / 0.790 | 0.786 / 0.820 / 0.855 |
-| MINIMA-RoMa | 0.916 / 0.907 / 0.888 | 0.914 / 0.914 / 0.913 / 0.911 | 0.912 / 0.913 / 0.914 | 0.630 / 0.370 (0) | 0.866 / 0.492 | 0.618 / 0.626 / 0.654 | 0.723 / 0.764 / 0.785 |
+*Note:* ^a^Under coupled 0.3% diagonal, RoMa v2 accepted 7/11 held-out positives at 100.0% precision out of sample.
 
 ---
 
-## S4. Descriptive Learn-Then-Test (LTT) Calibration and Multi-Matcher Ensemble Selection
+## S5. Extended Quality-Control Comparators, Classical Baselines, and Physical-Scale Screening
 
-We evaluated fixed-sequence Learn-Then-Test (LTT) calibration (*α* = 0.10, *δ* = 0.05) on cropped AmalgaMatch using *S*~g~ over a strictly data-independent 200-point grid *λ* ∈ {1.000, 0.995, …, 0.005}, scanning strictly downward and halting at the first grid point whose one-sided 95% Clopper–Pearson upper bound exceeded *α*. Because AmalgaMatch pairs are clustered within 35 scenes across six distinct microscopy workflows, pair-level binomial bounds are descriptive rather than finite-sample guaranteed under cross-group shift or intra-scene dependence.
+Normalizing the mean inlier transfer residual *R*~res~ by degrees of freedom (*n*~inl~ − 4) lifted AUROC on every matcher (for example, 0.427 to 0.585 on MINIMA-SP+LG and 0.108 to 0.307 on MA-ELoFTR), yet still trailed *n*~inl~ by 0.23 to 0.68 AUROC (Table S5a). Summed inlier certainty ΣConf tracked *n*~inl~ closely (0.837 to 0.990 AUROC). After automated banner removal, *f*~border,12~ > 0.50 fired on 0/761 accurate AmalgaMatch runs and 0/821 accurate External-58 runs (and on 116/3,366 failure runs on AmalgaMatch and 1/1,044 total runs on External-58), explaining why two-stage screening and plain *n*~inl~ differ by 0.000 to 0.002 AUROC on interior-textured datasets.
 
-Table S4a and Figure S2a summarize both the pre-registered confirmatory leave-one-group-out (LOGO) test at 20 px and exploratory tests at 1% of the diagonal under LOGO and across 100 in-domain 50/50 scene-level splits (holding out complete scenes rather than individual pairs). At 20 px LOGO under Torr GRIC, five of six matchers abstained completely and MINIMA-RoMa accepted 26 of 69 pairs in the held-out DislocationCharacterization fold (26 of 187 pooled, 13.9% coverage) at 46.2% held-out error (12 of 26 failed), demonstrating failure of cross-workflow risk guarantees. At 1% of the diagonal under LOGO, MA-RoMa accepted 32 of 187 pairs across two folds (27 of 69 in DislocationCharacterization with 2 failures and 5 of 13 in Multiscale with 0 failures; 6.3% pooled error), while MINIMA-RoMa accepted 76 of 187 pairs (40.6% coverage, 4.0% pooled error, with 0/31, 0/20, and 0/17 failures on DislocationCharacterization, SameSlice, and SerialSectioning, 1/6 on Multiscale, and 2/2 on SlipPartitioning). Across 100 in-domain 50/50 scene splits at 1% of the diagonal, MINIMA-RoMa activated on 53 of 100 splits (mean held-out error 7.1%, ≤ 10% on 67.9% of active splits; mean coverage 38.2%) and MA-RoMa activated on 8 of 100 splits (mean error 13.1%).
+Classical SIFT and AKAZE locked onto all 66/66 raw Velox STEM pairs under the frame-lock criterion and dropped to 0/187 frame locks after banner removal (Table S5b); three bar-free SIFT failures with 3–9 spurious inliers also exceeded *f*~border,12~ > 0.50 on both raw and cropped runs. On External-58, SIFT and AKAZE solved all 41 intra-modal NIST BSE pairs (paired neural-minus-classical differences −5.9 to 0.0 percentage points, all 95% CIs including zero), whereas on CrossModal-17 every active neural matcher beat SIFT (paired cluster-bootstrap gains +28.2 to +64.7 percentage points, all 95% CIs excluding zero) and MA-RoMa (+47.1 pp [+23.5, +73.3]) and MINIMA-RoMa (+35.3 pp [+5.3, +66.7]) also beat AKAZE (4/17: 3 Weimar plus 1 NTNU).
 
-**Table S4a.** Descriptive fixed-grid LTT calibration (*α* = 0.10, *δ* = 0.05, grid 1.000 to 0.005 in 200 steps) on cropped AmalgaMatch (187 pairs, Torr GRIC) using *S*~g~.
+**Table S5a.** Post-remediation comparator AUROC (including ΣConf and DoF-normalized *R*~res,DoF~) and border-gate activation counts across all six neural matchers on AmalgaMatch-187 and External-58.
 
-| Matcher (cropped) | Confirmatory 20 px LOGO: accepted (cov.) / error | Exploratory 1% diag LOGO: accepted (cov.) / error | In-domain 50/50 scene splits (1% diag, 100 splits): active / mean error / % ≤ 10% / mean cov. |
-|---|---|---|---|
-| MINIMA-SP+LG | 0 (0.0%) / N/A | 0 (0.0%) / N/A | 0 / N/A / N/A / N/A |
-| MA-ELoFTR | 0 (0.0%) / N/A | 0 (0.0%) / N/A | 0 / N/A / N/A / N/A |
-| MINIMA-LoFTR | 0 (0.0%) / N/A | 0 (0.0%) / N/A | 0 / N/A / N/A / N/A |
-| MA-RoMa | 0 (0.0%) / N/A | 32 (17.1%) / 6.3% | 8 / 13.1% / 12.5% / 50.1% |
-| RoMa v2 | 0 (0.0%) / N/A | 0 (0.0%) / N/A | 0 / N/A / N/A / N/A |
-| MINIMA-RoMa | 26 (13.9%) / 46.2% | 76 (40.6%) / 4.0% | 53 / 7.1% / 67.9% / 38.2% |
+| Matcher | *S*~inl~ | ΣConf | *R*~res~ / *R*~res,DoF~ | *E*~7°~ (2×) | *E*~90%~ (2×) | *C*~cyc~ (2×) | CLAHE MI / NGF | AM *f*~b,12~ gated (total / accurate) | Ext-58 *f*~b,12~ gated (total / accurate) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| MINIMA-SP+LG | 0.837 | 0.990 | 0.427 / 0.585 | 0.953 | 0.958 | 0.905 | 0.818 / 0.930 | 1/187 (0/29) | 0/58 (0/46) |
+| MA-ELoFTR | 0.841 | 0.986 | 0.108 / 0.307 | 0.709 | 0.992 | 0.970 | 0.729 / 0.719 | 7/187 (0/5) | 0/58 (0/12) |
+| MINIMA-LoFTR | 0.811 | 0.940 | 0.230 / 0.288 | 0.920 | 0.902 | 0.917 | 0.642 / 0.863 | 10/187 (0/35) | 1/58 (0/46) |
+| MA-RoMa | 0.894 | 0.837 | 0.648 / 0.661 | 0.885 | 0.876 | 0.844 | 0.681 / 0.671 | 28/935 (0/277) | 0/290 (0/248) |
+| RoMa v2 | 0.958 | 0.962 | 0.568 / 0.627 | 0.914 | 0.954 | 0.918 | 0.790 / 0.855 | 37/935 (0/117) | 0/290 (0/229) |
+| MINIMA-RoMa | 0.913 | 0.909 | 0.630 / 0.639 | 0.881 | 0.893 | 0.866 | 0.654 / 0.785 | 33/935 (0/298) | 0/290 (0/240) |
 
-Table S4b summarizes multi-matcher ensemble selection across all six cropped architectures on AmalgaMatch (Torr GRIC) and across 15 candidate pipelines in Phase 2 (55 external pairs). On cropped AmalgaMatch at 20 px, choosing the matcher with highest raw *S*~g~ increased successes from 57 (MINIMA-RoMa alone) to 65 of 187 (12 gained vs. 4 lost; exact two-sided McNemar *p* = 0.077, non-significant; six-matcher oracle 77 of 187), while cutoff-normalized *S*~g~ and *S*~inl~ yielded 59 of 187 (*p* = 0.832 and 0.815). At 1% of the diagonal, raw *S*~g~ selection reached 96 vs. 93 of 187 (*p* = 0.648; oracle 111 of 187). On Phase 2 external pairs (55 pairs), selecting among 15 candidates by *n*~inl~ reached 50 of 55 vs. 47 of 55 for the best single pipeline (3 gained vs. 0 lost; exact two-sided McNemar *p* = 0.250, one-sided *p* = 0.125). In raw 15-candidate screening on AmalgaMatch, cross-candidate transform consensus (*S*~cons~, AUROC 0.718) and combined rank (*S*~rank~, AUROC 0.796) trailed single-pass *S*~inl~ (0.854) because multiple candidates co-locked onto the same data bars.
+**Table S5b.** Classical SIFT and AKAZE baselines and metadata-dependent physical-scale screening.
 
-**Table S4b.** Multi-matcher ensemble selection on cropped AmalgaMatch (187 pairs, Torr GRIC) and Phase 2 external pairs (55 pairs).
+| Baseline and cohort | Pairs | Valid fits | Accurate ≤ 20 px | Accurate ≤ 1% diagonal | Frame locks (≤ 20 px to **H**~frame~) | *f*~border,12~ > 0.50 triggers |
+|---|---:|---:|---:|---:|---:|---:|
+| SIFT — Raw AmalgaMatch-187 | 187 | 132 | 4 | 4 | 66 | 69 |
+| SIFT — Cropped AmalgaMatch-187 | 187 | 112 | 4 | 4 | 0 | 3 |
+| AKAZE — Raw AmalgaMatch-187 | 187 | 104 | 2 | 2 | 66 | 66 |
+| AKAZE — Cropped AmalgaMatch-187 | 187 | 92 | 2 | 2 | 0 | 0 |
+| SIFT — External-58 (41 NIST + 17 cross-modal) | 58 | 54 | 41 | 41 (0/17 cross-modal) | 0 | 0 |
+| AKAZE — External-58 (41 NIST + 17 cross-modal) | 58 | 53 | 41 | 45 (4/17 cross-modal) | 0 | 0 |
+| Physical-scale check (\|log~2~(1 / *s*~gt~)\| > 0.25) — Velox STEM | 66 | — | — | — | Caught 0/66 (*s*~gt~ ∈ [0.973, 1.003]) | Requires calibrated metadata |
+| Physical-scale check (\|log~2~(1 / *s*~gt~)\| > 0.25) — All AmalgaMatch | 187 | — | — | — | Flagged 75/187 multiscale pairs | Requires calibrated metadata |
 
-| Dataset & tolerance | Best single model | Selection rule | Selected successes | Discordant (won / lost) | Exact two-sided McNemar *p* | Oracle |
-|---|---|---|---:|---:|---:|---:|
-| AmalgaMatch cropped (20 px) | MINIMA-RoMa (57/187) | Highest *S*~inl~ | 59/187 | 10 / 8 | 0.815 | 77/187 |
-| AmalgaMatch cropped (20 px) | MINIMA-RoMa (57/187) | Highest raw *S*~g~ | 65/187 | 12 / 4 | 0.077 | 77/187 |
-| AmalgaMatch cropped (20 px) | MINIMA-RoMa (57/187) | Highest cutoff-normalized *S*~g~ | 59/187 | 12 / 10 | 0.832 | 77/187 |
-| AmalgaMatch cropped (1% diag) | MA-RoMa (93/187) | Highest *S*~inl~ | 85/187 | 7 / 15 | 0.134 | 111/187 |
-| AmalgaMatch cropped (1% diag) | MA-RoMa (93/187) | Highest raw *S*~g~ | 96/187 | 11 / 8 | 0.648 | 111/187 |
-| AmalgaMatch cropped (1% diag) | MA-RoMa (93/187) | Highest cutoff-normalized *S*~g~ | 86/187 | 3 / 10 | 0.092 | 111/187 |
-| Phase 2 external (20 px, 15 cand.) | Best single (47/55) | Highest *n*~inl~ | 50/55 | 3 / 0 | 0.250 (0.125 one-sided) | 52/55 |
-
-**Figure S2.** Descriptive Learn-Then-Test (LTT) calibration and end-to-end MAGSAC++ threshold (*τ*) trade-off. **(a)** Coverage and held-out error under fixed-grid LTT (*α* = 0.10, *δ* = 0.05) on cropped AmalgaMatch for LOGO at 20 px and 1% of the diagonal plus 100 in-domain 50/50 scene-level splits. **(b)** Phase 5 end-to-end sweep of *τ* (5.5 px, 10.0 px, 2 matcher px, and 0.3% of diagonal) showing the trade-off between 20 px registration accuracy and two-stage quality-control AUROC across all five active matchers.
+*Note:* The physical-scale rows test whether a hypothetical identity lock (*s* = 1) deviates from the metadata-derived pixel-size ratio *s*~gt~ by > 0.25 log~2~ units; this check requires intact calibrated pixel-size headers and is unavailable on uncalibrated PNG exports such as NTNU Al–Mn.
 
 ---
 
-## S5. Protocol History, Commit Provenance, and Execution Completeness
+## S6. Edge-Localized Controls, Floating Overlays, Modality-Stratified Risk, and Cluster-Disjoint Calibration
 
-Table S5 archives the time-stamped Git commits, protocol updates, execution counts, and cross-hardware verification checks across all five evaluation phases (27,608 total GPU registration runs plus 298 holdout image evaluations, with zero infrastructure errors across all 22,559 new runs). Three historical methodological refinements recorded in earlier commits are documented here for full transparency:
+On the 24 bar-free edge-localized controls (144 runs across all six matchers, 118 accurate fits spanning all 24 pairs), tiled OCR-hybrid triggered 0/144 false positives, whereas *f*~border,12~ > 0.50 falsely rejected 82/118 accurate fits (69.5%, 23/24 pairs), *f*~border,18~ > 0.50 rejected 89/118 (75.4%), and collinearity (< 0.04) rejected 48/118 (40.7%). On the 40-pair floating interior scale bar plus detached corner logo cohort (240 runs), full-frame OCR detected text on 198/240 runs, yet masking text boxes reduced frame locks from 31 to 27 (accuracy 69 to 67) because unannotated corner logos still matched.
 
-1. **Model selection:** Baseline screening and Phases 1–3 used an unequal-set heuristic comparing affine and homography inlier counts before Phase 4 replaced it with Torr's (1998) scale-invariant GRIC evaluated over the full correspondence set (Table S2a).
-2. **Banner detector evolution:** The initial Velox-tuned banner detector (*v*1) achieved 0 of 40 recall on synthetic TESCAN 3-line bars and 18 of 110 single-image false positives on external bar-free micrographs before Phase 4 introduced the multi-vendor pixel-band detector (*v*2: 37–40 of 40 recall on synthetic banners, 3 of 110 band-mode false positives on external bar-free images) and Phase 5 benchmarked both against TIFF headers and RapidOCR on 298 untouched micrographs (0 of 141 false positives for RapidOCR and gated pixel-band plus OCR).
-3. **Equivariance perturbation:** Phase 3 initially tested 90° target rotation (−*E*~90~), which penalized pretrained matchers trained on upright imagery (AUROC 0.474–0.781, Table S3b); Phase 4 replaced it with small-angle +7° rotation and 90% interior cropping.
+Table S6a reports modality-stratified transfer and exact matched-coverage risk counts (selected pairs *k*~sel~ = min(ceil(*c* × *N*), *n*~valid~), achieved coverage, successes, and failures), clarifying why MINIMA-SP+LG on CrossModal-17 has only 8 valid fits (achieved coverage 47.1%, 2/8 = 0.250 risk at both 50% and 70% targets). The 8 manually landmarked NIST optical-to-BSE pairs come from 2 specimen clusters selected non-randomly from slices where chained homographies failed and serve only as an exploratory check. Table S6b replaces pair-level splits with cluster-disjoint calibration across External-58 (27 clusters), CrossModal-17 (15 clusters plus leave-one-laboratory-out checks), and AmalgaMatch-187 (19 specimen subclasses), using the explicit rule of choosing the lowest threshold attaining calibration precision ≥ *P*~target~ (90% on External-58, 85% on CrossModal-17 and AmalgaMatch) and abstaining if no threshold qualifies or calibration lacks positive pairs.
 
-**Table S5.** Time-stamped repository provenance, execution completeness, and cross-hardware verification across Phases 1–5.
+**Table S6a.** Modality-stratified transfer on CrossModal-17 (15 clusters), NIST BSE-41 (12 clusters), and 8 manually landmarked NIST optical–BSE pairs, with exact matched-coverage risk counts.
 
-| Phase / item | Git commit(s) | Scope & execution completeness | Key verification detail |
+| Matcher | CM-17 Youden transfer (clusters) [95% CI] | CM-17 Risk@50%: fail / sel (ach. cov.) | CM-17 Risk@70%: fail / sel (ach. cov.) | NIST-41 Risk@50% and 70% | Manual NIST OM–BSE (2 clusters) [Exact 95% CI] |
+|---|---:|---:|---:|---:|---:|
+| MINIMA-SP+LG | 6/6 (5) [47.8–100.0%] | 2/8 = 0.250 (47.1%) | 2/8 = 0.250 (47.1%) | 0/21, 0/29 (0.0%) | 4/4 [39.8–100.0%] |
+| MA-ELoFTR | 0/0 (0) [—] | 9/9 = 1.000 (52.9%) | 12/12 = 1.000 (70.6%) | 9/21 (42.9%), 17/29 (58.6%) | — |
+| MINIMA-LoFTR | 5/6 (5) [35.9–99.6%] | 4/9 = 0.444 (52.9%) | 7/12 = 0.583 (70.6%) | 0/21, 0/29 (0.0%) | 4/4 [39.8–100.0%] |
+| MA-RoMa | 11/13 (11) [61.5–100.0%] | 0/9 = 0.000 (52.9%) | 1/12 = 0.083 (70.6%) | 0/21, 0/29 (0.0%) | 6/6 [54.1–100.0%] |
+| RoMa v2 | 4/5 (4) [28.4–99.5%] | 4/9 = 0.444 (52.9%) | 7/12 = 0.583 (70.6%) | 0/21, 0/29 (0.0%) | 5/7 [29.0–96.3%] |
+| MINIMA-RoMa | 9/11 (10) [54.6–100.0%] | 1/9 = 0.111 (52.9%) | 3/12 = 0.250 (70.6%) | 0/21, 0/29 (0.0%) | 5/6 [35.9–99.6%] |
+
+**Table S6b.** Cluster-disjoint target-batch calibration (1,000 cluster splits per *N*) contrasting high-prevalence External-58 against CrossModal-17 and low-prevalence AmalgaMatch-187.
+
+| Cohort (target prec.) and matcher | Base rate | *N* | Abstain rate | Held-out prec.: P10 / Median | Median lift over base | Median recall | *P*(prec. ≥ target) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **External-58 (27 clusters, target ≥ 90%)** | | | | | | | |
+| MINIMA-SP+LG | 79.3% | 15 | 0.0% | 97.1% / 100.0% | +20.9 pp | 93.9% | 100.0% |
+| MINIMA-LoFTR | 79.3% | 15 | 0.0% | 85.7% / 96.9% | +16.2 pp | 100.0% | 81.2% |
+| MA-RoMa | 86.2% | 15 | 0.0% | 89.5% / 97.1% | +9.3 pp | 97.2% | 88.5% |
+| RoMa v2 | 79.3% | 15 | 0.0% | 83.8% / 94.4% | +15.2 pp | 100.0% | 73.0% |
+| MINIMA-RoMa | 82.8% | 15 | 0.0% | 86.5% / 94.6% | +11.2 pp | 97.2% | 78.3% |
+| **CrossModal-17 (15 clusters, target ≥ 85%)** | | | | | | | |
+| MINIMA-SP+LG | 35.3% | 8 | 11.5% | 100.0% / 100.0% | +66.7 pp | 100.0% | 88.2% |
+| MINIMA-LoFTR | 29.4% | 8 | 9.7% | 100.0% / 100.0% | +71.4 pp | 100.0% | 90.3% |
+| MA-RoMa | 64.7% | 8 | 1.1% | 62.5% / 100.0% | +22.2 pp | 100.0% | 62.1% |
+| RoMa v2 | 29.4% | 8 | 21.9% | 50.0% / 100.0% | +66.7 pp | 75.0% | 52.1% |
+| MINIMA-RoMa | 52.9% | 8 | 2.5% | 66.7% / 83.3% | +30.6 pp | 66.7% | 47.1% |
+| **AmalgaMatch-187 (19 subclasses, target ≥ 85%)** | | | | | | | |
+| MINIMA-SP+LG | 15.5% | 20 / 60 | 47.1% / 15.3% | 35.5% / 72.0% (42.9% / 85.0%) | +60.6 / +69.0 pp | 94.4% / 86.7% | 26.1% / 43.7% |
+| MINIMA-LoFTR | 18.7% | 20 / 60 | 40.6% / 10.5% | 28.6% / 80.0% (44.7% / 77.3%) | +61.4 / +55.9 pp | 66.7% / 66.7% | 24.1% / 38.8% |
+| MA-RoMa | 31.0% | 20 / 60 | 25.8% / 26.2% | 52.3% / 67.8% (52.5% / 66.7%) | +37.0 / +33.1 pp | 77.8% / 76.2% | 4.4% / 15.6% |
+| RoMa v2 | 11.8% | 20 / 60 | 47.1% / 29.7% | 39.1% / 73.9% (46.4% / 75.0%) | +60.8 / +61.0 pp | 71.4% / 70.6% | 6.2% / 18.6% |
+| MINIMA-RoMa | 31.6% | 20 / 60 | 33.6% / 18.0% | 50.5% / 71.4% (60.0% / 72.5%) | +38.1 / +36.5 pp | 67.3% / 63.2% | 4.0% / 24.9% |
+
+*Note:* Leave-one-laboratory-out calibration within CrossModal-17 yielded 100% precision on held-out Manchester and Weimar batches across sparse/semi-dense matchers (with abstention on 3-pair Weimar for MINIMA-SP+LG), while dense matchers dropped to 66.7% (2/3) on held-out NTNU.
+
+---
+
+## S7. Pre-Specified Learn-Then-Test Trace and Multi-Matcher Ensemble Selection
+
+Fixed-grid Learn-Then-Test (LTT) calibration (*α* = 0.10, *δ* = 0.05) scanned *S*~g~ across 200 evenly spaced thresholds from 1.000 down to 0.005. Empty calibration acceptance sets (*n*~cal~ = 0) were skipped without halting; among non-empty sets, scanning retained the lowest threshold whose one-sided 95% Clopper–Pearson upper bound did not exceed *α* = 0.10 and abstained if no threshold qualified. Because a zero-error binomial upper bound requires *n*~cal~ ≥ 29 to satisfy 1 − 0.05^(1/*n*) ≤ 0.10 (at *n* = 28 the bound is 0.1015; at *n* = 29 it is 0.0981), five of six matchers had maximum zero-error calibration prefixes of only 1–25 pairs at 20 px across all six leave-one-group-out (LOGO) folds and therefore abstained completely (Table S7a; Fig. S2a). On MINIMA-RoMa, only the fold holding out DislocationCharacterization cleared the 29-pair floor (selecting *S*~g~ ≥ 0.240 with 31/31 accurate calibration pairs, upper bound 0.0921), because negative scores in the other five workflows peaked at 0.013–0.237. Transferring *S*~g~ ≥ 0.240 to held-out DislocationCharacterization—where bar-free STEM failures reached *S*~g~ = 0.843—accepted 26 pairs with 12 errors (46.2% error), demonstrating violated cross-workflow exchangeability rather than monotone score rescaling. Table S7b reports multi-matcher ensemble selection across all six cropped matchers on AmalgaMatch, where selecting per pair by highest raw *S*~g~ reached 65/187 accurate registrations at 20 px versus 57/187 for the best single matcher.
+
+**Table S7a.** Pre-specified fixed-grid LTT threshold transfer (*α* = 0.10, *δ* = 0.05) on remediated AmalgaMatch (187 pairs, Torr GRIC).
+
+| Matcher (remediated) | 20 px LOGO: accepted (cov.) / error | 1% diagonal LOGO: accepted (cov.) / error | 100 in-domain 50/50 scene splits (1% diagonal): active / mean error / mean cov. |
 |---|---|---|---|
-| Baseline screening | Public archive | 5,049 runs (15 candidate pipelines on 187 AM pairs) | Identified 42 STEM shortcut false accepts under *S*~inl~ ≥ 0.1711 |
-| Phase 1 (bar removal & sham) | 91c8b67 / ae57397 | 708 runs (0 infrastructure errors) | Cross-hardware check: 360/360 runs within 1 px of baseline |
-| Phase 2 (four-lab external pool) | a59cb01 / f328135 / dc71e54 | 1,615 runs (0 infrastructure errors) | Manual landmark check on 17 NIST pairs (6 landmarks each) |
-| Phase 3 (six-matcher QC & bars) | d78134e / 1265e10 / 9af7a00 | 2,850 runs (0 infrastructure errors; AWS L40S) | L40S vs. baseline MA-RoMa: 179/187 (95.7%) 20 px agreement, identical locks |
-| Phase 4 (GRIC, multi-vendor, 5-seed, 1,280 px) | fbefaaf / 45647b1 | 10,371 runs (0 infrastructure errors; AWS L40S) | 59/59 unit tests passing; 58/9/7 matcher-insufficient raw AM runs on SP+LG / MA-ELoFTR / LoFTR |
-| Phase 5 pre-inspection code lock | ef69de6 | Pipeline modules locked before inspecting any Phase 5 vendor archive | Verified unchanged relative to ef69de6 through all Phase 5 execution |
-| Phase 5 (untouched non-Velox, controls, NIST OM–BSE, *τ* sweep) | 12e7ebb / 792602c | 7,015 GPU runs + 298 holdout images (0 infrastructure errors; AWS L40S) | Modules: 5A (298 img), 5B real (435), 5B GT (480), 5C (1,000), 5D (200), 5E (4,900) |
+| MINIMA-SP+LG, MA-ELoFTR, MINIMA-LoFTR, RoMa v2 | 0 (0.0%) / N/A (max prefix < 29) | 0 (0.0%) / N/A | 0 / N/A / N/A |
+| MA-RoMa | 0 (0.0%) / N/A (max prefix 25) | 32 (17.1%) / 6.3% | 8 / 13.1% / 50.1% |
+| MINIMA-RoMa | 26 (13.9%) / 46.2% (Dislocation fold only) | 76 (40.6%) / 4.0% | 53 / 7.1% / 38.2% |
+
+**Table S7b.** Multi-matcher ensemble selection across all six remediated neural matchers on AmalgaMatch (187 pairs, Torr GRIC).
+
+| Tolerance | Best single model | Selection rule | Selected accurate pairs | Discordant (won / lost) | Oracle union |
+|---|---|---|---:|---:|---:|
+| 20 px | MINIMA-RoMa (57/187) | Highest *S*~inl~ | 59/187 | 10 / 8 | 77/187 |
+| 20 px | MINIMA-RoMa (57/187) | Highest raw *S*~g~ | 65/187 | 12 / 4 | 77/187 |
+| 20 px | MINIMA-RoMa (57/187) | Highest cutoff-normalized *S*~g~ | 59/187 | 12 / 10 | 77/187 |
+| 1% diagonal | MA-RoMa (93/187) | Highest raw *S*~g~ | 96/187 | 11 / 8 | 111/187 |
+
+**Figure S2.** Pre-specified Learn-Then-Test transfer and decoupled MAGSAC++ threshold envelope. **(a)** Coverage and held-out error under fixed-grid LTT (*α* = 0.10) on remediated AmalgaMatch for leave-one-group-out (LOGO) splits at 20 px and 1% diagonal plus 100 in-domain 50/50 scene splits (abstained folds lacked the *n* ≥ 29 zero-error calibration prefix required by the Clopper–Pearson bound). **(b)** Oracle precision–recall envelope (five-seed dense means) for decoupled *τ*~fit~ × *τ*~QC~ accepted-accurate true positives at ≥ 85% precision on remediated AmalgaMatch-187 across the five active matchers.

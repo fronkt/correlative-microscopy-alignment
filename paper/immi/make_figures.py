@@ -1,11 +1,9 @@
-"""Generate all 5 main figures and 2 supplementary figures for the IMMI Technical Article (v4).
+"""Generate all 5 main figures and 2 supplementary figures for the IMMI Technical Article (v6).
 
 All plotted quantities are loaded programmatically from:
-  - results/immi_v4_reanalysis.json
-  - results/immi_v3_reanalysis.json
+  - results/immi_v6_reanalysis.json (or v6_local_diagnostics.json + immi_v5_reanalysis.json for pre-Arm7 figures)
   - results/immi_numbers.json
-  - results/ebsd_grain_assignment_curve.json
-  - results/arm3/arm3_*.csv & results/arm5/arm5a_detector_holdout.csv
+  - results/arm7/v6_detector_498_benchmark.csv
   - saved NPZ inlier coordinates (D:\\correlative-microscopy\\arm3_raw\\arm3-out\\npz)
 
 Outputs for each figure (in paper/immi/figures/):
@@ -15,6 +13,7 @@ Outputs for each figure (in paper/immi/figures/):
 """
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -39,7 +38,6 @@ AM_ROOT = Path(r"C:\Users\frank\Documents\correlative-microscopy-alignment\data\
 NPZ_ROOT = Path(r"D:\correlative-microscopy\arm3_raw\arm3-out\npz")
 OUT_DIR = ROOT / "paper" / "immi" / "figures"
 
-# Colorblind-safe palettes separated cleanly by semantic group
 OI = {
     "blue": "#0072B2",
     "vermilion": "#D55E00",
@@ -55,6 +53,7 @@ OI = {
     "crimson": "#B83A2D",
     "teal": "#1B7837",
     "plum": "#7B3294",
+    "navy": "#1D3557",
 }
 
 ALL6 = ["minima_sp_lg", "matchanything", "minima_loftr", "ma_roma", "romav2", "minima_roma"]
@@ -76,12 +75,12 @@ def setup_rc() -> None:
         "font.family": "sans-serif",
         "font.sans-serif": ["DejaVu Sans", "Arial", "Helvetica"],
         "font.size": 8.2,
-        "axes.titlesize": 8.3,
+        "axes.titlesize": 8.4,
         "axes.titleweight": "bold",
-        "axes.labelsize": 7.8,
-        "xtick.labelsize": 7.0,
-        "ytick.labelsize": 7.0,
-        "legend.fontsize": 6.4,
+        "axes.labelsize": 7.9,
+        "xtick.labelsize": 7.1,
+        "ytick.labelsize": 7.1,
+        "legend.fontsize": 6.5,
         "legend.fancybox": False,
         "axes.spines.top": False,
         "axes.spines.right": False,
@@ -118,7 +117,7 @@ def _to_disp_gray(im: np.ndarray) -> np.ndarray:
     return np.clip((a - p1) / (p99 - p1), 0.0, 1.0) if p99 > p1 else a / 255.0
 
 
-def _subsample_pts(xy: np.ndarray, max_n: int = 260, seed: int = 0) -> np.ndarray:
+def _subsample_pts(xy: np.ndarray, max_n: int = 280, seed: int = 0) -> np.ndarray:
     if len(xy) <= max_n:
         return xy
     idx = np.random.default_rng(seed).choice(len(xy), max_n, replace=False)
@@ -126,28 +125,43 @@ def _subsample_pts(xy: np.ndarray, max_n: int = 260, seed: int = 0) -> np.ndarra
 
 
 def _draw_scalebar(ax: plt.Axes, w: int, h: int, bar_px: float, label: str) -> None:
-    pad_x = 0.038 * w
-    pad_y = 0.065 * h
+    """High-contrast dark backing box sized generously for both square and wide-aspect micrographs (A24)."""
+    pad_x = 0.036 * w
+    pad_y = 0.055 * h
     x1 = w - pad_x
     x0 = max(pad_x, x1 - bar_px)
-    y0 = pad_y
-    box_h = 0.105 * h
+    cx = 0.5 * (x0 + x1)
+    box_w = max((x1 - x0) + 0.050 * w, 0.27 * w)
+    bx0 = min(x0 - 0.025 * w, cx - 0.5 * box_w)
+    bx0 = max(0.015 * w, min(bx0, w - box_w - 0.015 * w))
+    box_h = 0.148 * h
+    by0 = pad_y - 0.024 * h
     bg = mpatches.Rectangle(
-        (x0 - 0.016 * w, y0 - 0.025 * h),
-        (x1 - x0) + 0.032 * w,
+        (bx0, by0),
+        box_w,
         box_h,
         facecolor="black",
-        alpha=0.70,
+        alpha=0.84,
         edgecolor="none",
         zorder=7,
     )
     ax.add_patch(bg)
-    ax.plot([x0, x1], [y0 + 0.010 * h, y0 + 0.010 * h], color="white", lw=2.1, solid_capstyle="butt", zorder=8)
-    ax.text((x0 + x1) / 2.0, y0 + 0.056 * h, label, color="white", fontsize=6.6, fontweight="bold", ha="center", va="center", zorder=8)
+    ax.plot([x0, x1], [by0 + 0.034 * h, by0 + 0.034 * h], color="white", lw=2.2, solid_capstyle="butt", zorder=8)
+    ax.text(
+        0.5 * (x0 + x1),
+        by0 + 0.102 * h,
+        label,
+        color="white",
+        fontsize=6.8,
+        fontweight="bold",
+        ha="center",
+        va="center",
+        zorder=8,
+    )
 
 
 # =============================================================================
-# FIGURE 1: Representative Inlier Examples (Real STEM & Synthetic Bar) — A27 FIXED
+# FIGURE 1: Representative Inlier Examples (Real STEM & Synthetic Bar) — v6 (A1, A24)
 # =============================================================================
 def make_fig1(ledger: dict) -> None:
     am = AmalgaMatchLoader(AM_ROOT)
@@ -156,7 +170,10 @@ def make_fig1(ledger: dict) -> None:
     pid_3a = ex["stem_3a_pair_id"]
     rec_3a = [r for r in am.records if r.pair_id == pid_3a][0]
     pair_3a = am.load_pair(rec_3a)
-    rule_3a = overlay_rule(analyze(read_gray_u8(rec_3a.source_path)), analyze(read_gray_u8(rec_3a.target_path)))
+    a_src_3a = analyze(read_gray_u8(rec_3a.source_path))
+    a_tgt_3a = analyze(read_gray_u8(rec_3a.target_path))
+    actual_velox_h = int(round(a_tgt_3a["band_px"]["bottom"] / a_tgt_3a["work_scale"]))  # 144 px
+    rule_3a = overlay_rule(a_src_3a, a_tgt_3a)
     _, tgt_crop_3a = crop_overlay(pair_3a.source, pair_3a.target, rule_3a)
     _, tgt_inp_3a = inpaint_overlay(pair_3a.source, pair_3a.target, rule_3a, seed=42)
 
@@ -177,19 +194,16 @@ def make_fig1(ledger: dict) -> None:
     def _csv_metrics(bb: str, pid: str, trt: str) -> dict:
         df = pd.read_csv(ROOT / "results" / "arm3" / f"arm3_{bb}.csv")
         r = df[(df["dataset"] == "amalgamatch") & (df["pair_id"] == pid) & (df["treatment"] == trt)].iloc[0]
-        s1 = float(r["s1"])
-        fb = float(r["border_inlier_frac"])
-        hl = float(r["hull_area_tgt_frac"])
-        return dict(mu=float(r["mu_ed"]), s1=s1, fb=fb, hl=hl, sg=s1 * np.sqrt(hl) * (1.0 - fb), n_inl=int(r["n_inliers"]), n_m=int(r["n_matches"]))
+        return dict(mu=float(r["mu_ed"]), fb=float(r["border_inlier_frac"]), n_inl=int(r["n_inliers"]))
 
-    fig = plt.figure(figsize=(7.6, 6.7))
-    gs_outer = gridspec.GridSpec(2, 1, height_ratios=[1.22, 0.98], hspace=0.25)
-    gs_r1 = gridspec.GridSpecFromSubplotSpec(2, 3, subplot_spec=gs_outer[0], height_ratios=[1.15, 0.28], hspace=0.16, wspace=0.10)
-    gs_r2 = gridspec.GridSpecFromSubplotSpec(2, 3, subplot_spec=gs_outer[1], height_ratios=[0.88, 0.29], hspace=0.18, wspace=0.10)
+    fig = plt.figure(figsize=(7.7, 6.85))
+    gs_outer = gridspec.GridSpec(2, 1, height_ratios=[1.20, 1.00], hspace=0.26)
+    gs_r1 = gridspec.GridSpecFromSubplotSpec(2, 3, subplot_spec=gs_outer[0], height_ratios=[1.15, 0.27], hspace=0.17, wspace=0.10)
+    gs_r2 = gridspec.GridSpecFromSubplotSpec(2, 3, subplot_spec=gs_outer[1], height_ratios=[0.88, 0.29], hspace=0.19, wspace=0.10)
 
     slug_3a = pid_3a.replace("#", "_").replace("/", "_")
     row1_specs = [
-        ("kept", "(a) Raw STEM + Velox bar", pair_3a.target, True, rule_3a.rows_tgt, "locked"),
+        ("kept", "(a) Raw STEM + Velox bar", pair_3a.target, True, actual_velox_h, "locked"),
         ("overlay_crop", "(b) Automated bar crop", tgt_crop_3a, False, 0, "ok"),
         ("overlay_inpaint", "(c) Matched-noise fill (same W×H)", tgt_inp_3a, True, rule_3a.rows_tgt, "ok"),
     ]
@@ -216,8 +230,8 @@ def make_fig1(ledger: dict) -> None:
         m = _csv_metrics("ma_roma", pid_3a, trt)
         stat_col = "#A02000" if status == "locked" else "#005A40"
         ax.set_title(
-            f"{hdr}\nμ={m['mu']:.1f} px | $n_{{\\mathrm{{inl}}}}$={m['n_inl']:,} | $f_{{\\mathrm{{border}}}}$={m['fb']:.2f}",
-            fontsize=6.4, pad=4, color=OI["black"], fontweight="bold",
+            f"{hdr}\n\u03b5 = {m['mu']:.1f} px | $n_{{\\mathrm{{inl}}}}$ = {m['n_inl']:,} | $f_{{\\mathrm{{border}},12}}$ = {m['fb']:.2f}",
+            fontsize=6.25, pad=4, color=OI["black"], fontweight="bold",
         )
         for sp in ax.spines.values():
             sp.set_visible(True)
@@ -227,41 +241,31 @@ def make_fig1(ledger: dict) -> None:
         ax.set_yticks([])
         if col == 0:
             ax.set_ylabel("Real STEM target\n(MoTaTiZrHf, MA-RoMa)", fontsize=7.2, fontweight="bold", labelpad=5)
-            ax_z = fig.add_subplot(gs_r1[1, 0:2])
-            y0_z = max(0, h - int(band_h * 1.05))
-            x0_z, x1_z = int(0.18 * w), int(0.86 * w)
-            crop_z = disp[y0_z:h, x0_z:x1_z]
+            ax_z = fig.add_subplot(gs_r1[1, 0:3])
+            y0_z = max(0, h - int(actual_velox_h * 1.06))
+            crop_z = disp[y0_z:h, :]
             ax_z.imshow(crop_z, cmap="gray", vmin=0, vmax=1, aspect="auto")
             ax_z.set_xlim(0, crop_z.shape[1])
             ax_z.set_ylim(crop_z.shape[0], 0)
-            in_z = (pts_all[:, 1] >= y0_z) & (pts_all[:, 0] >= x0_z) & (pts_all[:, 0] <= x1_z)
+            in_z = pts_all[:, 1] >= y0_z
             pts_z = _subsample_pts(pts_all[in_z], max_n=200, seed=11)
-            # Harmonized filled semi-transparent dots (matching legend, preserving glyph legibility!)
-            ax_z.scatter(pts_z[:, 0] - x0_z, pts_z[:, 1] - y0_z, s=4.5, c=OI["vermilion"], alpha=0.52, linewidths=0.0, zorder=4)
+            ax_z.scatter(pts_z[:, 0], pts_z[:, 1] - y0_z, s=4.5, c=OI["vermilion"], alpha=0.56, linewidths=0.0, zorder=4)
             ax_z.set_xticks([])
             ax_z.set_yticks([])
             for sp in ax_z.spines.values():
                 sp.set_visible(True)
                 sp.set_edgecolor(OI["vermilion"])
                 sp.set_linewidth(0.9)
-            ax_z.set_title("Magnified strip of (a) Velox bar (1.48 μm): 1,857 of 10,000 correspondences on glyphs", fontsize=6.0, loc="left", pad=2, fontweight="normal", color="#5E1600")
-
-    ax_note1 = fig.add_subplot(gs_r1[1, 2])
-    ax_note1.axis("off")
-    ax_note1.text(
-        0.04, 0.50,
-        "Row 1 border fraction ($f_{\\mathrm{border}}$):\n"
-        "(a) 1.000 (1,857 inliers; 2-stage: reject)\n"
-        "(b) 0.210 after crop (2-stage: accept)\n"
-        "(c) 0.169 after fill (2-stage: accept)",
-        va="center", ha="left", fontsize=6.1, color=OI["black"],
-        bbox=dict(boxstyle="square,pad=0.45", facecolor="#F8F9FA", edgecolor="#CCCCCC", lw=0.7),
-    )
+            bar_pct = 100.0 * actual_velox_h / float(h)
+            ax_z.set_title(
+                f"Magnified Velox banner of (a) ({w:,} × {actual_velox_h} px; {bar_pct:.1f}% of height): all {m['n_inl']:,} MAGSAC++ inliers lie on banner (200 subsampled)",
+                fontsize=6.1, loc="left", pad=2, fontweight="normal", color="#5E1600",
+            )
 
     slug_3b = pid_3b.replace("#", "_").replace("/", "_")
     row2_specs = [
         ("kept", "(d) Bar-free SEM target", pair_3b.target, False, 0, "ok"),
-        ("synth_bar", "(e) +6.6% synthetic bar", tgt_syn_3b, True, bh_t, "locked"),
+        ("synth_bar", "(e) +6.6% synthetic Velox template", tgt_syn_3b, True, bh_t, "locked"),
         ("synth_bar_crop", "(f) Auto-detected & cropped", tgt_syn_crop_3b, False, 0, "ok"),
     ]
     bar_px_sem = 300_000.0 / float(rec_3b.target_pixel_nm)
@@ -281,12 +285,12 @@ def make_fig1(ledger: dict) -> None:
             y_cut = h - band_h
             ax.axhline(y_cut, color=OI["orange"], ls="--", lw=1.15, zorder=5)
             ax.add_patch(mpatches.Rectangle((0, y_cut), w, band_h, facecolor=OI["vermilion"], alpha=0.14, zorder=3))
-        _draw_scalebar(ax, w, h, bar_px_sem, "300 μm")
+        _draw_scalebar(ax, w, h, bar_px_sem, "300 \u00b5m")
         m = _csv_metrics("minima_sp_lg", pid_3b, trt)
         stat_col = "#A02000" if status == "locked" else "#005A40"
         ax.set_title(
-            f"{hdr}\nμ={m['mu']:.1f} px | $n_{{\\mathrm{{inl}}}}$={m['n_inl']} | $f_{{\\mathrm{{border}}}}$={m['fb']:.2f}",
-            fontsize=6.4, pad=4, color=OI["black"], fontweight="bold",
+            f"{hdr}\n\u03b5 = {m['mu']:.1f} px | $n_{{\\mathrm{{inl}}}}$ = {m['n_inl']} | $f_{{\\mathrm{{border}},12}}$ = {m['fb']:.2f}",
+            fontsize=6.25, pad=4, color=OI["black"], fontweight="bold",
         )
         for sp in ax.spines.values():
             sp.set_visible(True)
@@ -298,343 +302,362 @@ def make_fig1(ledger: dict) -> None:
             ax.set_ylabel("Synthetic bar target\n(CoNi SEM, MINIMA-SP+LG)", fontsize=7.2, fontweight="bold", labelpad=5)
         if col == 1:
             ax_z2 = fig.add_subplot(gs_r2[1, 0:2])
-            y0_z = max(0, h - int(band_h * 1.12))
+            y0_z = max(0, h - int(band_h * 1.06))
             crop_z = disp[y0_z:h, :]
             ax_z2.imshow(crop_z, cmap="gray", vmin=0, vmax=1, aspect="auto")
             ax_z2.set_xlim(0, crop_z.shape[1])
             ax_z2.set_ylim(crop_z.shape[0], 0)
             in_z = pts_all[:, 1] >= y0_z
-            # Small semi-transparent filled dots so banner text ("10.0 us", "11.2 mm", "300 um", "2500x") remains legible!
-            ax_z2.scatter(pts_all[in_z, 0], pts_all[in_z, 1] - y0_z, s=4.8, c=OI["vermilion"], alpha=0.52, linewidths=0.0, zorder=4)
+            ax_z2.scatter(pts_all[in_z, 0], pts_all[in_z, 1] - y0_z, s=4.8, c=OI["vermilion"], alpha=0.56, linewidths=0.0, zorder=4)
             ax_z2.set_xticks([])
             ax_z2.set_yticks([])
             for sp in ax_z2.spines.values():
                 sp.set_visible(True)
                 sp.set_edgecolor(OI["vermilion"])
                 sp.set_linewidth(0.9)
-            ax_z2.set_title("Magnified strip of (e) synthetic bar (full width): 209 sparse inliers snap onto text glyphs", fontsize=6.1, loc="left", pad=2, fontweight="normal", color="#5E1600")
+            ax_z2.set_title(
+                f"Magnified synthetic Velox template of (e) ({w:,} × {band_h} px; synthetic text): all {int(in_z.sum())} inliers on glyphs",
+                fontsize=6.0, loc="left", pad=2, fontweight="normal", color="#5E1600",
+            )
 
     ax_leg = fig.add_subplot(gs_r2[1, 2])
     ax_leg.axis("off")
     handles = [
-        plt.Line2D([0], [0], marker="o", color="w", markerfacecolor=OI["vermilion"], markeredgecolor="black", markeredgewidth=0.4, markersize=5.2, label="Locked inliers (bar)"),
+        plt.Line2D([0], [0], marker="o", color="w", markerfacecolor=OI["vermilion"], markeredgecolor="black", markeredgewidth=0.4, markersize=5.2, label="Locked inliers (banner)"),
         plt.Line2D([0], [0], marker="o", color="w", markerfacecolor=OI["sky"], markeredgecolor="black", markeredgewidth=0.4, markersize=5.2, label="Microstructure inliers"),
-        plt.Line2D([0], [0], color=OI["orange"], ls="--", lw=1.2, label="Detected band boundary"),
+        plt.Line2D([0], [0], color=OI["orange"], ls="--", lw=1.2, label="Banner / fill boundary"),
     ]
-    ax_leg.legend(handles=handles, loc="center left", frameon=True, framealpha=0.96, fontsize=6.2, edgecolor="#CCCCCC", fancybox=False)
+    ax_leg.legend(
+        handles=handles, loc="center left", frameon=True, framealpha=0.96, fontsize=6.0,
+        edgecolor="#CCCCCC", fancybox=False,
+        title="Row 1: 280-pt subsample; Row 2: all", title_fontsize=5.6,
+    )
 
     save_fig(fig, "Fig1_shortcut_mechanism")
 
 
 # =============================================================================
-# FIGURE 2: Real Velox + Synthetic 40-Pair Multi-Vendor Controls & Remediation — A26 FIXED
+# FIGURE 2: Real Velox + Synthetic Multi-Vendor (Exact GT BML) & 5-Seed Paired Remediation — v6 (A9, A33)
 # =============================================================================
-def make_fig2(v4: dict, v3: dict) -> None:
-    fig = plt.figure(figsize=(7.8, 7.2))
-    gs = gridspec.GridSpec(2, 2, height_ratios=[1.0, 1.08], width_ratios=[1.04, 1.0], hspace=0.46, wspace=0.42)
+def make_fig2(v6: dict) -> None:
+    v5 = v6["v5"]
+    fig = plt.figure(figsize=(8.2, 6.95))
+    gs = gridspec.GridSpec(2, 2, height_ratios=[1.06, 0.96], width_ratios=[1.06, 1.0], hspace=0.52, wspace=0.38)
 
-    # (a) Real 67-pair Velox overlay remediation across 5 active matchers WITH ±SD error bars!
+    # (a) Real 67-pair overlay remediation across ALL 6 matchers — ZERO y=67 collision & uniform 0/0/0 labels (A33)
     ax_a = fig.add_subplot(gs[0, 0])
-    x = np.arange(len(ACTIVE5))
+    x = np.arange(len(ALL6))
     w = 0.20
-    r5 = v3["real_overlay_5seed"]
-    lk_raw = [r5[b]["raw"]["locks_mean"] for b in ACTIVE5]
-    sd_raw = [float(np.std(r5[b]["raw"]["locks_per_seed"], ddof=1)) if len(r5[b]["raw"]["locks_per_seed"]) > 1 else 0.0 for b in ACTIVE5]
-    lk_msk = [r5[b]["corr_mask"]["locks_mean"] for b in ACTIVE5]
-    lk_crp = [r5[b]["exact_crop"]["locks_mean"] for b in ACTIVE5]
-    lk_inp = [r5[b]["exact_inpaint"]["locks_mean"] for b in ACTIVE5]
+    r5 = v5["addons"]["real_velox_5seed"]
+    lk_raw = [r5[b]["raw"]["locks_mean"] for b in ALL6]
+    sd_raw = [float(np.std(r5[b]["raw"]["locks_per_seed"], ddof=1)) if len(r5[b]["raw"]["locks_per_seed"]) > 1 else 0.0 for b in ALL6]
+    lk_msk = [r5[b]["corr_mask"]["locks_mean"] for b in ALL6]
+    lk_crp = [r5[b]["exact_crop"]["locks_mean"] for b in ALL6]
+    lk_inp = [r5[b]["exact_inpaint"]["locks_mean"] for b in ALL6]
 
-    ax_a.bar(x - 1.5 * w, lk_raw, w, yerr=sd_raw, capsize=2.0, error_kw=dict(lw=0.85, ecolor=OI["black"]), color=OI["vermilion"], edgecolor=OI["black"], lw=0.45, label="Raw (burned-in bar)")
+    ax_a.bar(x - 1.5 * w, lk_raw, w, yerr=sd_raw, capsize=1.8, error_kw=dict(lw=0.85, ecolor=OI["black"]), color=OI["vermilion"], edgecolor=OI["black"], lw=0.45, label="Raw (burned-in bar)")
     ax_a.bar(x - 0.5 * w, lk_msk, w, color=OI["orange"], edgecolor=OI["black"], lw=0.45, label="Masking (0 img edit)")
     ax_a.bar(x + 0.5 * w, lk_crp, w, color=OI["blue"], edgecolor=OI["black"], lw=0.45, label="Edge crop (+4 px)")
     ax_a.bar(x + 1.5 * w, lk_inp, w, color=OI["green"], edgecolor=OI["black"], lw=0.45, label="Matched-noise fill")
 
-    ax_a.axhline(67, color=OI["gray"], ls=":", lw=0.75, zorder=1)
-    ax_a.text(1.45, 70.5, "n = 67 (4 scenes)", ha="center", va="bottom", fontsize=6.1, color=OI["gray"])
+    # Place n = 67 dashed reference cleanly in the upper-right open area (never colliding with 65 on left!)
+    ax_a.axhline(67, color=OI["gray"], ls=":", lw=0.85, zorder=1, label="Pair ceiling (n = 67)")
+    ax_a.text(5.42, 68.5, "n = 67", ha="right", va="bottom", fontsize=6.4, color=OI["gray"], fontweight="bold")
 
-    for i in range(len(ACTIVE5)):
+    for i in range(len(ALL6)):
         top_y = lk_raw[i] + sd_raw[i]
         raw_lbl = f"{lk_raw[i]:.0f}" if sd_raw[i] == 0 else f"{lk_raw[i]:.1f}"
-        ax_a.text(x[i] - 1.5 * w, top_y + 1.6, raw_lbl, ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=OI["vermilion"],
-                  bbox=dict(facecolor="white", edgecolor="none", pad=0.3, alpha=0.85), zorder=6)
-        if lk_msk[i] > 0:
-            ax_a.text(x[i] - 0.5 * w, lk_msk[i] + 1.6, f"{lk_msk[i]:.0f}", ha="center", va="bottom", fontsize=5.8, color="#8A5200")
-        lbl_ci = "0/0" if (lk_crp[i] == 0 and lk_inp[i] == 0) else f"{lk_crp[i]:.0f}/{lk_inp[i]:.0f}"
-        ax_a.text(x[i] + 1.0 * w, max(lk_crp[i], lk_inp[i]) + 1.6, lbl_ci, ha="center", va="bottom", fontsize=5.8,
-                  color=OI["green"] if lbl_ci == "0/0" else OI["blue"], fontweight="bold")
+        # Put '65' slightly higher above 67 line with opaque white pill OR inside top of bar if near 67!
+        if lk_raw[i] >= 60:
+            ax_a.text(x[i] - 1.5 * w, lk_raw[i] - 3.5, raw_lbl, ha="center", va="top", fontsize=6.4, fontweight="bold", color="white", zorder=6)
+        else:
+            ax_a.text(x[i] - 1.5 * w, top_y + 1.8, raw_lbl, ha="center", va="bottom", fontsize=6.4, fontweight="bold", color=OI["vermilion"], zorder=6)
+        # Explicit 3-value label mapping unambiguously to Mask / Crop / Fill (A33)
+        if lk_msk[i] == 0 and lk_crp[i] == 0 and lk_inp[i] == 0:
+            ax_a.text(x[i] + 0.5 * w, 1.8, "0/0/0", ha="center", va="bottom", fontsize=6.0, color=OI["green"], fontweight="bold")
+        else:
+            ax_a.text(x[i] - 0.5 * w, lk_msk[i] + 1.8, f"{lk_msk[i]:.0f}", ha="center", va="bottom", fontsize=6.1, color="#8A5200", fontweight="bold")
+            ax_a.text(x[i] + 1.0 * w, max(lk_crp[i], lk_inp[i]) + 1.8, f"{lk_crp[i]:.0f}/{lk_inp[i]:.0f}", ha="center", va="bottom", fontsize=6.0, color=OI["blue"], fontweight="bold")
 
     ax_a.set_xticks(x)
-    ax_a.set_xticklabels([BB_SHORT[b] for b in ACTIVE5], rotation=24, ha="right", fontsize=6.6)
-    ax_a.set_ylabel("Shortcut locks (of 67 pairs)")
-    ax_a.set_ylim(0, 86)
-    ax_a.set_title("(a) Real STEM pairs: four-way remediation", loc="left")
-    ax_a.legend(frameon=True, framealpha=0.94, fontsize=5.8, loc="upper right")
+    ax_a.set_xticklabels([BB_SHORT[b] for b in ALL6], rotation=24, ha="right", fontsize=6.5)
+    ax_a.set_ylabel("Matching locks (of 67 pairs)")
+    ax_a.set_ylim(0, 88)
+    ax_a.set_title("(a) Real Velox/C103 pairs (n = 67; 5-seed dense ±SD)", loc="left", fontsize=7.9)
+    ax_a.legend(frameon=True, framealpha=0.95, fontsize=5.8, loc="upper right", ncol=1)
     ax_a.grid(axis="y", color=OI["lightgray"], lw=0.5, zorder=0)
     ax_a.set_axisbelow(True)
 
-    # (b) Synthetic 40-pair multi-vendor & equal-height controls (5 active matchers = 200 evals/style; Clean baseline + consistent order!)
+    # (b) Synthetic 40-pair styles — exact GT banner-mask BML on 5 vendor styles from Arm 7 (A9!)
     ax_b = fig.add_subplot(gs[0, 1])
-    st_order = [
-        ("clean", "Clean unaltered"),
-        ("ctrl_blank", "Blank strip (ctrl)"),
-        ("ctrl_texture", "Indep. texture (ctrl)"),
-        ("ctrl_shared_tex", "Shared texture"),
-        ("jeol_same", "JEOL 1-line (dark)"),
-        ("zeiss_diff", "Zeiss 2-line (diff.)"),
-        ("velox_same", "Velox 2-line (gray)"),
-        ("zeiss_same", "Zeiss 2-line (same)"),
-        ("tescan_3line", "TESCAN 3-line"),
-        ("interior_overlay", "Interior + logo"),
-    ]
-    mv_st = v4["mv4b_by_style_active5"]
-    y_pos = np.arange(len(st_order))
-    am_lks = [mv_st[s]["locks_am"] for s, _ in st_order]
-    ex_lks = [mv_st[s]["locks_ext"] for s, _ in st_order]
-    v2_rec = [mv_st[s]["v2_det"] for s, _ in st_order]
+    d7c_raw = pd.concat([pd.read_csv(ROOT / "results" / "arm7" / f"arm7_{bb}_7c_synth40x5.csv") for bb in ALL6], ignore_index=True)
+    d7c_raw = d7c_raw[d7c_raw["treatment"].str.endswith("__raw")].copy()
+    raw4b = v5["arm6_6c_synth_e2e"]["raw_4b_by_style"]
 
-    # Distinct slate/light-slate palette for AM vs External (zero collision with remediation palette!)
-    ax_b.barh(y_pos, am_lks, height=0.62, color=OI["slate"], edgecolor=OI["black"], lw=0.45, label="AmalgaMatch (20 scenes)")
-    ax_b.barh(y_pos, ex_lks, left=am_lks, height=0.62, color=OI["slate_lt"], edgecolor=OI["black"], lw=0.45, label="External labs (20 pairs)")
-    for i, ((s_k, _), a_v, e_v, vr) in enumerate(zip(st_order, am_lks, ex_lks, v2_rec)):
-        tot = a_v + e_v
-        det_tag = f" (det: {vr}/40)" if s_k not in ("clean", "ctrl_blank", "ctrl_texture") else ""
-        ax_b.text(tot + 1.5, y_pos[i], f"{tot}{det_tag}", va="center", ha="left", fontsize=5.9,
-                  fontweight="bold" if tot > 0 else "normal", color=OI["black"] if tot > 0 else OI["gray"])
+    def _exact_vendor_counts(vkey: str) -> tuple[int, int]:
+        g = d7c_raw[d7c_raw["vendor"] == vkey]
+        vf = (pd.to_numeric(g["valid_fit"], errors="coerce") == 1) & (g["status"] == "ok")
+        inacc = vf & (pd.to_numeric(g["mu_ed"], errors="coerce").fillna(np.inf) > 20.0)
+        fr = inacc & (pd.to_numeric(g["frame_lock_err_px"], errors="coerce").fillna(np.inf) <= 20.0)
+        bml = inacc & (pd.to_numeric(g["f_inl_gtbar_both"], errors="coerce").fillna(0.0) >= 0.50)
+        return int(fr.sum()), int((fr | bml).sum())
+
+    st_order = [
+        ("ctrl_blank", "Blank strip (ctrl)", False),
+        ("ctrl_texture", "Indep. texture (ctrl)", False),
+        ("ctrl_shared_tex", "Shared texture", False),
+        ("jeol_same", "JEOL 1-line (dark)", True),
+        ("zeiss_diff", "Zeiss 2-line (diff.)", True),
+        ("velox_same", "Velox 2-line (gray)", True),
+        ("zeiss_same", "Zeiss 2-line (same)", True),
+        ("tescan_3line", "TESCAN 3-line", True),
+        ("interior_overlay", "Interior + logo", False),
+    ]
+    y_pos = np.arange(len(st_order))
+    fr_lks, un_lks = [], []
+    for sk, _, use_a7 in st_order:
+        if use_a7:
+            f_v, u_v = _exact_vendor_counts(sk)
+        else:
+            f_v = raw4b[sk]["all6"]["frame"]
+            u_v = raw4b[sk]["all6"]["union"]
+        fr_lks.append(f_v)
+        un_lks.append(u_v)
+    extra_b = [u - f for u, f in zip(un_lks, fr_lks)]
+
+    ax_b.barh(y_pos, fr_lks, height=0.62, color=OI["slate"], edgecolor=OI["black"], lw=0.45, label="Frame lock ($\\leq 20$ px to $H_{\\mathrm{frame}}$)")
+    ax_b.barh(y_pos, extra_b, left=fr_lks, height=0.62, color=OI["slate_lt"], edgecolor=OI["black"], lw=0.45, label="Additional exact-mask BML")
+    for i, (f_v, u_v) in enumerate(zip(fr_lks, un_lks)):
+        ax_b.text(u_v + 2.5, y_pos[i], f"{u_v} ({f_v} fr.)", va="center", ha="left", fontsize=6.3,
+                  fontweight="bold" if u_v > 0 else "normal", color=OI["black"] if u_v > 0 else OI["gray"])
 
     ax_b.set_yticks(y_pos)
-    ax_b.set_yticklabels([lbl for _, lbl in st_order], fontsize=6.3)
+    ax_b.set_yticklabels([lbl for _, lbl, _ in st_order], fontsize=6.5)
     ax_b.invert_yaxis()
-    ax_b.set_xlabel("Shortcut locks (of 200 evaluations / style)")
-    ax_b.set_xlim(0, 114)
-    ax_b.set_title("(b) Synthetic vendor & control styles (40 pairs)", loc="left")
-    ax_b.legend(frameon=True, framealpha=0.94, fontsize=5.7, loc="upper right")
+    ax_b.set_xlabel("Union locks (of 240 runs / style)")
+    ax_b.set_xlim(0, max(un_lks) * 1.40 + 12)
+    ax_b.set_title("(b) Synthetic 40-pair styles (exact GT mask; n = 240/style)", loc="left", fontsize=7.9)
+    ax_b.legend(frameon=True, framealpha=0.95, fontsize=5.8, loc="lower right")
     ax_b.grid(axis="x", color=OI["lightgray"], lw=0.5, zorder=0)
     ax_b.set_axisbelow(True)
 
-    # (c) Four-way remediation comparison (24 pairs x 4 vendors, 5 active matchers = 120 evals/vendor)
-    ax_c = fig.add_subplot(gs[1, 0])
-    v_list = [("velox_same", "Velox\n2-line"), ("zeiss_same", "Zeiss\nsame"), ("zeiss_diff", "Zeiss\ndiff. text"), ("tescan_3line", "TESCAN\n3-line")]
-    rem = v3["multivendor_remedy"]
-    xv = np.arange(len(v_list))
-    wr = 0.20
-    s_inj = [sum(rem[b][v]["inject_succ"] for b in ACTIVE5) for v, _ in v_list]
-    s_msk = [sum(rem[b][v]["corr_mask_succ"] for b in ACTIVE5) for v, _ in v_list]
-    s_crp = [sum(rem[b][v]["exact_crop_succ"] for b in ACTIVE5) for v, _ in v_list]
-    s_inp = [sum(rem[b][v]["exact_inpaint_succ"] for b in ACTIVE5) for v, _ in v_list]
-    l_inj = [sum(rem[b][v]["inject_locks"] for b in ACTIVE5) for v, _ in v_list]
-    l_msk = [sum(rem[b][v]["corr_mask_locks"] for b in ACTIVE5) for v, _ in v_list]
+    # (c) Full-width bottom: 5-seed paired dense remediation (tightened ylim, external legend, >=7 pt labels! A33)
+    ax_c = fig.add_subplot(gs[1, 0:2])
+    r5s = v5["arm6_6e_remedy5s"]["by_backbone"]
+    dense_bbs = ["ma_roma", "romav2", "minima_roma"]
+    xc = np.arange(len(dense_bbs)) * 1.38
+    wc = 0.27
+    modes = [
+        ("raw", "Raw banners", OI["vermilion"]),
+        ("ocr_hybrid_mask", "OCR-hybrid mask", OI["orange"]),
+        ("ocr_hybrid_crop", "OCR-hybrid crop (+4 px)", OI["blue"]),
+        ("ocr_hybrid_fill", "Matched-noise fill", OI["green"]),
+    ]
+    for mi, (mk, mlbl, mcol) in enumerate(modes):
+        offs = (mi - 1.5) * wc
+        means = [r5s[b][mk]["sr_mean"] for b in dense_bbs]
+        sds = [r5s[b][mk]["sr_sd"] for b in dense_bbs]
+        lks = [r5s[b][mk]["locks_union_mean"] if "locks_union_mean" in r5s[b][mk] else r5s[b][mk]["locks_union_total"] / 5.0 for b in dense_bbs]
+        ax_c.bar(xc + offs, means, wc * 0.88, yerr=sds, capsize=2.4, error_kw=dict(lw=0.9, ecolor=OI["black"]),
+                 color=mcol, edgecolor=OI["black"], lw=0.45, label=mlbl)
+        for bi in range(len(dense_bbs)):
+            # >= 7.0 pt crisp stacked labels with plenty of horizontal spacing (xc step = 1.38, wc = 0.27!)
+            ax_c.text(xc[bi] + offs, means[bi] + sds[bi] + 0.9, f"{means[bi]:.1f}\n({lks[bi]:.1f})",
+                      ha="center", va="bottom", fontsize=7.0, color=OI["black"], fontweight="bold" if mk != "raw" else "normal")
 
-    ax_c.bar(xv - 1.5 * wr, s_inj, wr, color=OI["vermilion"], edgecolor=OI["black"], lw=0.45, label="Injected (raw)")
-    ax_c.bar(xv - 0.5 * wr, s_msk, wr, color=OI["orange"], edgecolor=OI["black"], lw=0.45, label="Masking")
-    ax_c.bar(xv + 0.5 * wr, s_crp, wr, color=OI["blue"], edgecolor=OI["black"], lw=0.45, label="Edge crop (+4 px)")
-    ax_c.bar(xv + 1.5 * wr, s_inp, wr, color=OI["green"], edgecolor=OI["black"], lw=0.45, label="Matched-noise fill")
-    ax_c.axhline(44, color=OI["gray"], ls="--", lw=0.8, zorder=1, label="Clean baseline (44/120)")
-    for i in range(len(v_list)):
-        ax_c.text(xv[i] - 1.5 * wr, s_inj[i] + 1.2, f"{s_inj[i]}", ha="center", va="bottom", fontsize=5.8, color=OI["vermilion"])
-        ax_c.text(xv[i] - 0.5 * wr, s_msk[i] + 1.2, f"{s_msk[i]}", ha="center", va="bottom", fontsize=5.8, color="#8A5200")
-        ax_c.text(xv[i] + 0.5 * wr, s_crp[i] + 1.2, f"{s_crp[i]}", ha="center", va="bottom", fontsize=5.8, color=OI["blue"],
-                  bbox=dict(facecolor="white", edgecolor="none", pad=0.2, alpha=0.85))
-        ax_c.text(xv[i] + 1.5 * wr, s_inp[i] + 1.2, f"{s_inp[i]}", ha="center", va="bottom", fontsize=5.8, color=OI["green"], fontweight="bold")
-        ax_c.text(xv[i], 58.0, f"Locks:\n{l_inj[i]} | {l_msk[i]} | 0 | 0", ha="center", va="center", fontsize=5.3,
-                  bbox=dict(boxstyle="square,pad=0.22", facecolor="#F8F9FA", edgecolor="#CCCCCC", lw=0.5))
-
-    ax_c.set_xticks(xv)
-    ax_c.set_xticklabels([lbl for _, lbl in v_list], fontsize=6.6)
-    ax_c.set_ylabel("Accurate alignments (of 120 runs)")
-    ax_c.set_ylim(0, 79)
-    ax_c.set_title("(c) Four-way remediation comparison (24 pairs)", loc="left")
-    ax_c.legend(frameon=True, framealpha=0.95, fontsize=5.4, loc="upper center", ncol=2)
+    ax_c.set_xticks(xc)
+    ax_c.set_xticklabels([f"{BB_SHORT[b]} (5 seeds × 96 runs)" for b in dense_bbs], fontsize=7.2)
+    ax_c.set_ylabel("Accurate runs / 96 (±SD)")
+    ax_c.set_ylim(0, 44.5)
+    ax_c.set_yticks([0, 10, 20, 30, 40])
+    ax_c.set_title("(c) Five-seed paired dense remediation on 24 pairs × 4 vendors (mean accurate; mean locks in parentheses)", loc="left", fontsize=7.9, pad=22)
+    ax_c.legend(frameon=True, framealpha=0.95, fontsize=6.4, loc="upper center", bbox_to_anchor=(0.5, 1.15), ncol=4)
     ax_c.grid(axis="y", color=OI["lightgray"], lw=0.5, zorder=0)
     ax_c.set_axisbelow(True)
-
-    # (d) Strictly scene-disjoint OOS lock false accepts — EXACT SAME STYLE ORDER AS (b)!
-    ax_d = fig.add_subplot(gs[1, 1])
-    d_styles = [
-        ("ctrl_shared_tex", "Shared\ntexture"),
-        ("jeol_same", "JEOL\n1-line"),
-        ("zeiss_diff", "Zeiss\ndiff."),
-        ("velox_same", "Velox\n2-line"),
-        ("zeiss_same", "Zeiss\nsame"),
-        ("tescan_3line", "TESCAN\n3-line"),
-        ("interior_overlay", "Interior\n+ logo"),
-    ]
-    xd = np.arange(len(d_styles))
-    wd = 0.21
-    fp_s1 = [mv_st[s]["ops_youden_disjoint"]["s1"]["fp_lock"] for s, _ in d_styles]
-    fp_g8 = [mv_st[s]["ops_youden_disjoint"]["g8_max"]["fp_lock"] for s, _ in d_styles]
-    fp_ng = [mv_st[s]["ops_youden_disjoint"]["n_inl_g"]["fp_lock"] for s, _ in d_styles]
-    fp_2s = [mv_st[s]["ops_youden_disjoint"]["two_stage_n"]["fp_lock"] for s, _ in d_styles]
-
-    # Distinct QC-detector palette (crimson / gray / plum / dark-teal)
-    ax_d.bar(xd - 1.5 * wd, fp_s1, wd, color=OI["crimson"], edgecolor=OI["black"], lw=0.45, label="$S_{\\mathrm{inl}}$")
-    ax_d.bar(xd - 0.5 * wd, fp_g8, wd, color=OI["gray"], edgecolor=OI["black"], lw=0.45, label="$G_{8\\times 8}$")
-    ax_d.bar(xd + 0.5 * wd, fp_ng, wd, color=OI["plum"], edgecolor=OI["black"], lw=0.45, label="$n_{\\mathrm{inl},g}$")
-    ax_d.bar(xd + 1.5 * wd, fp_2s, wd, color=OI["teal"], edgecolor=OI["black"], lw=0.45, label="2-stage ($f_{\\mathrm{b}}, n_{\\mathrm{inl}}$)")
-
-    for i in range(len(d_styles)):
-        ax_d.text(xd[i] - 1.5 * wd, fp_s1[i] + 1.2, str(fp_s1[i]), ha="center", va="bottom", fontsize=5.6, color=OI["crimson"], fontweight="bold")
-        ax_d.text(xd[i] + 1.5 * wd, fp_2s[i] + 1.2, str(fp_2s[i]), ha="center", va="bottom", fontsize=5.6, color=OI["teal"], fontweight="bold")
-
-    ax_d.set_xticks(xd)
-    ax_d.set_xticklabels([lbl.replace("\n", " ") for _, lbl in d_styles], rotation=26, ha="right", fontsize=6.1)
-    ax_d.set_ylabel("Falsely accepted locks (15-scene disjoint)")
-    ax_d.set_ylim(0, 62)
-    ax_d.set_title("(d) Scene-disjoint lock rejection (Youden)", loc="left")
-    ax_d.legend(frameon=True, framealpha=0.95, fontsize=5.6, loc="upper left", ncol=2)
-    ax_d.grid(axis="y", color=OI["lightgray"], lw=0.5, zorder=0)
-    ax_d.set_axisbelow(True)
 
     save_fig(fig, "Fig2_multivendor_remediation")
 
 
 # =============================================================================
-# FIGURE 3: Post-Freeze Real Non-Velox Holdout, Headers/OCR, & Realistic Controls (Arm 5)
+# FIGURE 3: 498-Image Detector Benchmark (True Band Recall!) & Arm 7 Remediation — v6 (A2, A6, A8, A34)
 # =============================================================================
-def make_fig3(v4: dict) -> None:
-    fig = plt.figure(figsize=(7.8, 7.1))
-    gs = gridspec.GridSpec(2, 2, height_ratios=[1.05, 1.0], width_ratios=[1.08, 1.0], hspace=0.42, wspace=0.34)
+def make_fig3(v6: dict) -> None:
+    fig = plt.figure(figsize=(8.2, 7.65))
+    gs = gridspec.GridSpec(2, 2, height_ratios=[1.05, 1.02], width_ratios=[1.06, 1.04], hspace=0.48, wspace=0.35)
 
-    # (a) 4 real unmodified Zenodo commercial banner strips + v2 vs RapidOCR boundaries
-    gs_a = gridspec.GridSpecFromSubplotSpec(4, 1, subplot_spec=gs[0, 0], hspace=0.42)
-    df5a = pd.read_csv(ROOT / "results" / "arm5" / "arm5a_detector_holdout.csv")
+    # (a) 4 unmodified commercial banner strips (clean labels, zero "v2"/"Deployed"!)
+    gs_a = gridspec.GridSpecFromSubplotSpec(4, 1, subplot_spec=gs[0, 0], hspace=0.46)
+    df_det = pd.read_csv(ROOT / "results" / "arm7" / "v6_detector_498_benchmark.csv")
     strip_specs = [
-        ("Zeiss_SUPRA", "Zeiss SUPRA (81 px; hdr: 0, band: 81, OCR: 78)", 120),
-        ("TESCAN_LYRA3", "TESCAN LYRA3 (90 px; hdr: 0, band: 90, OCR: 83)", 130),
-        ("TESCAN_Vega_4line", "TESCAN Vega 17% (158 px; band cap: 129, OCR: 158)", 200),
-        ("Hitachi_Transparent", "Hitachi S4800 transp. (band: 0, OCR: 52 px)", 110),
+        ("FEI_Helios_Mg", "FEI Helios Mg (79 px; hdr: yes, cap14: 78, tiled: 84)", 125),
+        ("Zeiss_SUPRA", "Zeiss SUPRA (81 px; hdr: 0, cap14: 81, tiled: 81)", 125),
+        ("TESCAN_Vega_4line", "TESCAN Vega 17% (158 px; cap14: 129, adap/tiled: 166)", 205),
+        ("Hitachi_Transparent", "Hitachi S4800 transp. (hdr: 0, cap14: 0, tiled: 46)", 105),
     ]
     for idx_s, (vname, ttl, show_h) in enumerate(strip_specs):
         ax = fig.add_subplot(gs_a[idx_s, 0])
-        row = df5a[df5a.vendor == vname].iloc[0]
+        row = df_det[df_det.vendor == vname].iloc[0]
         im = read_gray_u8(Path(row["path"]))
         h, w = im.shape[:2]
         y0 = max(0, h - show_h)
         crop = _to_disp_gray(im[y0:h, :])
         ax.imshow(crop, cmap="gray", vmin=0, vmax=1, aspect="auto")
         v2h = int(row["v2_h"])
-        ocrh = int(row["ocr_h"])
+        hybh = int(row["tiled_raw_h"])
         if v2h > 0:
             ax.axhline(crop.shape[0] - v2h, color=OI["orange"], ls="--", lw=1.35)
-        if ocrh > 0:
-            ax.axhline(crop.shape[0] - ocrh, color=OI["sky"], ls="-", lw=1.15)
+        if hybh > 0:
+            ax.axhline(crop.shape[0] - hybh, color=OI["sky"], ls="-", lw=1.25)
         ax.set_xticks([])
         ax.set_yticks([])
         for sp in ax.spines.values():
             sp.set_visible(True)
             sp.set_linewidth(0.6)
         prefix = "(a) " if idx_s == 0 else ""
-        ax.set_title(f"{prefix}{ttl}", loc="left", fontsize=6.3, pad=2, fontweight="bold" if idx_s == 0 else "normal")
+        ax.set_title(f"{prefix}{ttl}", loc="left", fontsize=6.15, pad=2, fontweight="bold" if idx_s == 0 else "normal")
         if idx_s == 3:
             h_leg = [
-                plt.Line2D([0], [0], color=OI["orange"], ls="--", lw=1.4, label="Pixel-band (v2) cut"),
-                plt.Line2D([0], [0], color=OI["sky"], ls="-", lw=1.3, label="CPU RapidOCR cut"),
+                plt.Line2D([0], [0], color=OI["orange"], ls="--", lw=1.4, label="Capped pixel-band (14%)"),
+                plt.Line2D([0], [0], color=OI["sky"], ls="-", lw=1.3, label="Tiled OCR-hybrid cut"),
             ]
-            ax.legend(handles=h_leg, loc="upper center", bbox_to_anchor=(0.5, -0.10), fontsize=5.6, framealpha=0.95, ncol=2, handlelength=1.6, borderpad=0.25)
+            ax.legend(handles=h_leg, loc="upper center", bbox_to_anchor=(0.5, -0.11), fontsize=5.8, framealpha=0.95, ncol=2, handlelength=1.6, borderpad=0.25)
 
-    # (b) Post-freeze detector / TIFF-header / RapidOCR holdout benchmark (N = 298)
+    # (b) 498-Image Detector Benchmark — TRUE Band Recall (NO Any inflation! A8) + Adaptive Band (24%) + Tiled OCR-Hybrid
     ax_b = fig.add_subplot(gs[0, 1])
-    cat_specs = [
-        ("holdout__opaque_banner", "Opaque\nbanners\n(n=113)"),
-        ("holdout__corner_box", "Corner\nboxes\n(n=6)"),
-        ("holdout__transparent_overlay", "Transp.\ntext\n(n=38)"),
-        ("holdout__bar_free", "Holdout\nclean\n(n=31)"),
-        ("ext58_clean__bar_free", "Ext-58\nclean\n(n=110)"),
-    ]
-    c5a = v4["arm5a_detector_holdout"]["by_category"]
-    xb = np.arange(len(cat_specs))
-    wb = 0.20
-    r_hdr = [100.0 * c5a[k]["hdr"] / c5a[k]["n"] for k, _ in cat_specs]
-    r_v2 = [100.0 * c5a[k]["v2_any"] / c5a[k]["n"] for k, _ in cat_specs]
-    r_ocr = [100.0 * c5a[k]["ocr"] / c5a[k]["n"] for k, _ in cat_specs]
-    r_gat = [100.0 * c5a[k]["gated_v2_and_ocr"] / c5a[k]["n"] for k, _ in cat_specs]
+    t5 = {r["label"]: r for r in v6["table5_498"]["rows"]}
+    # Aggregate opaque TIFFs (171), opaque PNG/BMP (15), corner boxes (14), transparent (38), bar-free (259)
+    ot_rows = [v for k, v in t5.items() if k.startswith(("FEI/", "JEOL JSM", "Zeiss", "TESCAN Vega", "Hitachi solid"))]
+    def _sum_rows(rlist):
+        return {k: sum(r[k] for r in rlist) for k in ("n", "hdr", "v2_band", "adap", "tiled")}
+    d_ot = _sum_rows(ot_rows)
+    d_on = t5["Non-TIFF opaque banners (PNG/BMP)"]
+    d_cb = t5["Overlaid corner scale-bar boxes (Holdout + C103)"]
+    d_tr = t5["Transparent overlays (JEOL/Hitachi)"]
+    d_bf = t5["Bar-free controls (AM + Ext-58 + Holdout + 1 clean C103)"]
 
-    ax_b.bar(xb - 1.5 * wb, r_hdr, wb, color=OI["gray"], edgecolor=OI["black"], lw=0.45, label="TIFF headers")
-    ax_b.bar(xb - 0.5 * wb, r_v2, wb, color=OI["orange"], edgecolor=OI["black"], lw=0.45, label="Pixel-band (v2)")
-    ax_b.bar(xb + 0.5 * wb, r_ocr, wb, color=OI["blue"], edgecolor=OI["black"], lw=0.45, label="CPU RapidOCR")
-    ax_b.bar(xb + 1.5 * wb, r_gat, wb, color=OI["green"], edgecolor=OI["black"], lw=0.45, label="Gated (v2 ∩ OCR)")
-    ax_b.axvline(2.5, color=OI["black"], ls=":", lw=0.8)
-    ax_b.text(1.0, 108, "Recall (% ↑)", ha="center", fontsize=6.3, fontweight="bold", color=OI["blue"])
-    ax_b.text(3.5, 108, "FPR (% ↓)", ha="center", fontsize=6.3, fontweight="bold", color=OI["crimson"])
+    cat_specs = [
+        (d_ot, f"Opaque\nTIFFs\n(n={d_ot['n']})"),
+        (d_on, f"Opaque\nPNG/BMP\n(n={d_on['n']})"),
+        (d_cb, f"Corner\nboxes\n(n={d_cb['n']})"),
+        (d_tr, f"Transp.\noverlays\n(n={d_tr['n']})"),
+        (d_bf, f"Bar-free\ncontrols\n(n={d_bf['n']})"),
+    ]
+    xb = np.arange(len(cat_specs)) * 1.15
+    wb = 0.22
+    r_hdr = [100.0 * d["hdr"] / max(1, d["n"]) for d, _ in cat_specs]
+    r_v2b = [100.0 * d["v2_band"] / max(1, d["n"]) for d, _ in cat_specs]
+    r_adp = [100.0 * d["adap"] / max(1, d["n"]) for d, _ in cat_specs]
+    r_tld = [100.0 * d["tiled"] / max(1, d["n"]) for d, _ in cat_specs]
+
+    ax_b.bar(xb - 1.5 * wb, r_hdr, wb * 0.92, color=OI["gray"], edgecolor=OI["black"], lw=0.45, label="Vendor headers")
+    ax_b.bar(xb - 0.5 * wb, r_v2b, wb * 0.92, color=OI["orange"], edgecolor=OI["black"], lw=0.45, label="Capped band (14%, band)")
+    ax_b.bar(xb + 0.5 * wb, r_adp, wb * 0.92, color=OI["sky"], edgecolor=OI["black"], lw=0.45, label="Adaptive band (24%)")
+    ax_b.bar(xb + 1.5 * wb, r_tld, wb * 0.92, color=OI["green"], edgecolor=OI["black"], lw=0.45, label="Tiled OCR-hybrid")
+    ax_b.axvline(3.5 * 1.15, color=OI["black"], ls=":", lw=0.85)
+    ax_b.text(1.5 * 1.15, 111, "Recall (% ↑)", ha="center", fontsize=6.6, fontweight="bold", color=OI["blue"])
+    ax_b.text(4.0 * 1.15, 111, "FPR ↓", ha="center", fontsize=6.6, fontweight="bold", color=OI["crimson"])
+
     for i in range(len(cat_specs)):
-        ax_b.text(xb[i] + 0.5 * wb, r_ocr[i] + 1.8, f"{r_ocr[i]:.0f}", ha="center", va="bottom", fontsize=5.8, fontweight="bold", color=OI["blue"])
+        ax_b.text(xb[i] + 1.5 * wb, r_tld[i] + 2.0, f"{r_tld[i]:.0f}", ha="center", va="bottom", fontsize=6.2, fontweight="bold", color=OI["green"])
         if i == 0:
-            ax_b.text(xb[i] - 1.5 * wb, 2.0, "0", ha="center", va="bottom", fontsize=5.8, fontweight="bold", color=OI["gray"])
-        if i >= 3 and r_v2[i] > 0:
-            ax_b.text(xb[i] - 0.5 * wb, r_v2[i] + 1.8, f"{r_v2[i]:.1f}", ha="center", va="bottom", fontsize=5.5, color="#8A5200")
-            ax_b.text(xb[i] + 1.5 * wb, 2.0, "0", ha="center", va="bottom", fontsize=5.7, fontweight="bold", color=OI["green"])
+            ax_b.text(xb[i] - 1.65 * wb, r_hdr[i] + 2.0, f"{r_hdr[i]:.0f}", ha="center", va="bottom", fontsize=6.0, color=OI["gray"])
+        if i == 2:
+            ax_b.text(xb[i] - 0.65 * wb, r_v2b[i] + 2.2, f"{r_v2b[i]:.0f}", ha="center", va="bottom", fontsize=5.6, color="#8A5200")
+            ax_b.text(xb[i] + 0.55 * wb, r_adp[i] + 8.5, f"{r_adp[i]:.0f}", ha="center", va="bottom", fontsize=5.6, color=OI["blue"])
+        if i == 3:
+            ax_b.text(xb[i] + 0.0 * wb, 2.0, "0/0", ha="center", va="bottom", fontsize=5.8, color=OI["gray"])
+        if i == 4:
+            ax_b.text(xb[i] - 0.70 * wb, r_v2b[i] + 2.2, f"{r_v2b[i]:.1f}", ha="center", va="bottom", fontsize=5.6, color="#8A5200")
+            ax_b.text(xb[i] + 0.55 * wb, r_adp[i] + 2.2, f"{r_adp[i]:.1f}", ha="center", va="bottom", fontsize=5.7, color=OI["blue"], fontweight="bold")
 
     ax_b.set_xticks(xb)
     ax_b.set_xticklabels([lbl for _, lbl in cat_specs], fontsize=6.2)
     ax_b.set_ylabel("Detection / false-positive rate (%)")
-    ax_b.set_ylim(0, 120)
-    ax_b.set_title("(b) Untouched detector benchmark (N = 298)", loc="left")
-    ax_b.legend(frameon=True, framealpha=0.94, fontsize=5.6, loc="center right", bbox_to_anchor=(1.0, 0.58))
+    ax_b.set_ylim(0, 145)
+    ax_b.set_yticks([0, 20, 40, 60, 80, 100])
+    ax_b.set_title("(b) 498-micrograph detector benchmark (band recall)", loc="left", fontsize=7.9)
+    ax_b.legend(frameon=True, framealpha=0.95, fontsize=5.5, loc="upper center", ncol=2)
     ax_b.grid(axis="y", color=OI["lightgray"], lw=0.5, zorder=0)
     ax_b.set_axisbelow(True)
 
-    # (c) Real unmodified non-Velox pairs: border locks (% of evals) raw vs masking vs v2 crop
+    # (c) End-to-end lock removal across all 4 multi-vendor cohorts — uniform k/n (%) labels (A34!)
     ax_c = fig.add_subplot(gs[1, 0])
-    v_real = [
-        ("Zeiss_SUPRA", "Zeiss\nSUPRA\n(n=30)"),
-        ("TESCAN_LYRA3", "TESCAN\nLYRA3\n(n=30)"),
-        ("TESCAN_Vega", "TESCAN\nVega 17%\n(n=15)"),
-        ("JEOL_Transparent", "JEOL\ntransp.\n(n=15)"),
-        ("Hitachi_S4800", "Hitachi\ntransp.\n(n=15)"),
-        ("Zeiss_Crossbeam", "Zeiss Ni\npillars\n(n=40)"),
+    rem = v6["arm7_remediation"]
+    ov6 = v6["v5"]["arm6_6a_real"]["by_split_treatment"]["all6"]["overlapping"]
+    c_groups = [
+        ("Real 19 ov.\n(3 vend., BML)", ov6["raw"]["bml"], ov6["ocr_hybrid_crop"]["bml"], ov6["blind_crop15"]["bml"], None, ov6["raw"]["n"]),
+        ("Real 24\nnon-ov. (4 vend.)", rem["non_overlapping_24"]["raw"]["union"], rem["non_overlapping_24"]["ocr_hybrid_tiled"]["union"], rem["non_overlapping_24"]["blind_crop15"]["union"], rem["non_overlapping_24"]["blind_bot18"]["union"], 144),
+        ("Contrast-GT\n35 (5 vend.)", rem["contrast_gt_35"]["raw"]["union"], rem["contrast_gt_35"]["ocr_hybrid_tiled"]["union"], rem["contrast_gt_35"]["blind_crop15"]["union"], rem["contrast_gt_35"]["blind_bot18"]["union"], 210),
+        ("Synth. 40×5\n(5 vend., GT)", rem["synth_40x5"]["raw"]["union"], rem["synth_40x5"]["ocr_hybrid_tiled"]["union"], rem["synth_40x5"]["blind_crop15"]["union"], rem["synth_40x5"]["blind_bot18"]["union"], 1200),
     ]
-    r5b = v4["arm5b_real_pairs"]["by_vendor"]
-    xc = np.arange(len(v_real))
-    wc = 0.26
-    raw_pct = [100.0 * max(r5b[k]["raw"]["border_locks_gt50"], r5b[k]["raw"]["frame_locks_le20"]) / r5b[k]["raw"]["n_evals"] for k, _ in v_real]
-    msk_pct = [100.0 * max(r5b[k]["raw"].get("mask_border_locks", 0), r5b[k]["raw"].get("mask_frame_locks", 0)) / r5b[k]["raw"]["n_evals"] for k, _ in v_real]
-    crp_pct = [100.0 * max(r5b[k]["v2_exact_crop"]["border_locks_gt50"], r5b[k]["v2_exact_crop"]["frame_locks_le20"]) / r5b[k]["v2_exact_crop"]["n_evals"] for k, _ in v_real]
-
-    ax_c.bar(xc - wc, raw_pct, wc, color=OI["vermilion"], edgecolor=OI["black"], lw=0.45, label="Raw unmodified")
-    ax_c.bar(xc, msk_pct, wc, color=OI["orange"], edgecolor=OI["black"], lw=0.45, label="Masking (v2)")
-    ax_c.bar(xc + wc, crp_pct, wc, color=OI["blue"], edgecolor=OI["black"], lw=0.45, label="Edge crop (v2)")
-    for i in range(len(v_real)):
-        ax_c.text(xc[i] - wc, raw_pct[i] + 2.0, f"{raw_pct[i]:.0f}%", ha="center", va="bottom", fontsize=5.7, fontweight="bold", color=OI["vermilion"])
-        ax_c.text(xc[i] + wc, crp_pct[i] + 2.0, f"{crp_pct[i]:.0f}%", ha="center", va="bottom", fontsize=5.6, color=OI["blue"], fontweight="bold")
+    xc = np.arange(len(c_groups)) * 1.25
+    wc = 0.24
+    for i, (lbl, k_raw, k_tld, k_b15, k_b18, n_tot) in enumerate(c_groups):
+        p_raw, p_tld, p_b15 = 100.0 * k_raw / n_tot, 100.0 * k_tld / n_tot, 100.0 * k_b15 / n_tot
+        ax_c.bar(xc[i] - 1.5 * wc, p_raw, wc * 0.9, color=OI["vermilion"], edgecolor=OI["black"], lw=0.45, label="Raw" if i == 0 else None)
+        ax_c.bar(xc[i] - 0.5 * wc, p_tld, wc * 0.9, color=OI["green"], edgecolor=OI["black"], lw=0.45, label="Tiled OCR-hybrid" if i == 0 else None)
+        ax_c.bar(xc[i] + 0.5 * wc, p_b15, wc * 0.9, color=OI["gray"], edgecolor=OI["black"], lw=0.45, label="Blind bottom-15%" if i == 0 else None)
+        if k_b18 is not None:
+            p_b18 = 100.0 * k_b18 / n_tot
+            ax_c.bar(xc[i] + 1.5 * wc, p_b18, wc * 0.9, color=OI["navy"], edgecolor=OI["black"], lw=0.45, label="Blind bottom-18%" if i == 1 else None)
+            if k_b18 > 0:
+                ax_c.text(xc[i] + 1.5 * wc, p_b18 + 2.0, f"{k_b18}/{n_tot} ({p_b18:.1f}%)", ha="center", va="bottom", fontsize=5.5, rotation=90, color=OI["navy"])
+            else:
+                ax_c.text(xc[i] + 1.5 * wc, 1.8, "0", ha="center", va="bottom", fontsize=5.8, color=OI["navy"])
+        ax_c.text(xc[i] - 1.5 * wc, p_raw + 1.8, f"{k_raw}/{n_tot}\n({p_raw:.0f}%)", ha="center", va="bottom", fontsize=5.6, fontweight="bold", color=OI["vermilion"])
+        if k_tld > 0:
+            ax_c.text(xc[i] - 0.5 * wc, p_tld + 2.0, f"{k_tld}/{n_tot} ({p_tld:.1f}%)", ha="center", va="bottom", fontsize=5.5, rotation=90, fontweight="bold", color=OI["green"])
+        else:
+            ax_c.text(xc[i] - 0.5 * wc, 1.8, "0", ha="center", va="bottom", fontsize=5.8, fontweight="bold", color=OI["green"])
+        if k_b15 > 0:
+            ax_c.text(xc[i] + 0.5 * wc, p_b15 + 2.0, f"{k_b15}/{n_tot} ({p_b15:.1f}%)", ha="center", va="bottom", fontsize=5.5, rotation=90, color=OI["black"])
+        else:
+            ax_c.text(xc[i] + 0.5 * wc, 1.8, "0", ha="center", va="bottom", fontsize=5.8, color=OI["black"])
 
     ax_c.set_xticks(xc)
-    ax_c.set_xticklabels([lbl for _, lbl in v_real], fontsize=6.0)
-    ax_c.set_ylabel("Shortcut / border-lock rate (%)")
-    ax_c.set_ylim(0, 118)
-    ax_c.set_title("(c) Unmodified non-Velox pairs (5 matchers)", loc="left")
-    ax_c.legend(frameon=True, framealpha=0.94, fontsize=5.8, loc="upper right")
+    ax_c.set_xticklabels([g[0] for g in c_groups], fontsize=6.2)
+    ax_c.set_ylabel("Lock rate (% of runs)")
+    ax_c.set_ylim(0, 96)
+    ax_c.set_title("(c) End-to-end lock removal (all 6 matchers)", loc="left", fontsize=7.9)
+    ax_c.legend(frameon=True, framealpha=0.95, fontsize=5.6, loc="upper right", ncol=2)
     ax_c.grid(axis="y", color=OI["lightgray"], lw=0.5, zorder=0)
     ax_c.set_axisbelow(True)
 
-    # (d) Realistic asymmetric & fixed-pixel-height controls (Arm 5C: 200 evals each)
+    # (d) Accuracy across GT cohorts comparing Raw, Tiled OCR-Hybrid, Adaptive Band, Blind-18%, Blind-20% (A2, A6, A34!)
     ax_d = fig.add_subplot(gs[1, 1])
-    c_specs = [
-        ("fixed_px_tescan", "Fixed-px\nTESCAN\n(90 px)"),
-        ("fixed_px_zeiss", "Fixed-px\nZeiss\n(81 px)"),
-        ("mismatched_zeiss_tescan", "Mismatched\nZeiss +\nTESCAN"),
-        ("single_sided_zeiss", "Single-\nsided\nZeiss"),
+    d_groups = [
+        ("Contrast-GT 35\n(n = 210)", rem["contrast_gt_35"]["raw"]["sr_rate"], rem["contrast_gt_35"]["ocr_hybrid_tiled"]["sr_rate"], rem["contrast_gt_35"]["pixel_band_adaptive"]["sr_rate"], rem["contrast_gt_35"]["blind_bot18"]["sr_rate"], rem["contrast_gt_35"]["blind_bot20"]["sr_rate"]),
+        ("Synthetic 40×5\n(n = 1,200)", rem["synth_40x5"]["raw"]["sr_rate"], rem["synth_40x5"]["ocr_hybrid_tiled"]["sr_rate"], rem["synth_40x5"]["pixel_band_adaptive"]["sr_rate"], rem["synth_40x5"]["blind_bot18"]["sr_rate"], rem["synth_40x5"]["blind_bot20"]["sr_rate"]),
+        ("AmalgaMatch-187\n(n = 1,122)", None, rem["am187_blind"]["ocr_hybrid_tiled"]["sr_rate"], rem["am187_blind"]["pixel_band_adaptive"]["sr_rate"], rem["am187_blind"]["blind_bot18"]["sr_rate"], rem["am187_blind"]["blind_bot20"]["sr_rate"]),
     ]
-    r5c = v4["arm5c_realistic_controls"]
-    xd = np.arange(len(c_specs))
-    wd = 0.25
-    v_fl = [r5c[k]["frame_locks"] for k, _ in c_specs]
-    v_gl = [r5c[k]["gen_locks"] for k, _ in c_specs]
-    v_fp_s1 = [r5c[k]["oos_fp_gen_locks"]["s1"] for k, _ in c_specs]
-    v_fp_2s = [r5c[k]["oos_fp_gen_locks"]["two_stage_n"] for k, _ in c_specs]
-
-    ax_d.bar(xd - 1.5 * wd * 0.85, v_fl, wd * 0.85, color=OI["gray"], edgecolor=OI["black"], lw=0.45, label="$H_{\\mathrm{frame}}$ lock")
-    ax_d.bar(xd - 0.5 * wd * 0.85, v_gl, wd * 0.85, color=OI["crimson"], edgecolor=OI["black"], lw=0.45, label="Border lock ($f_{\\mathrm{b}}>0.5$)")
-    ax_d.bar(xd + 0.5 * wd * 0.85, v_fp_s1, wd * 0.85, color=OI["purple"], edgecolor=OI["black"], lw=0.45, label="AM-cutoff $S_{\\mathrm{inl}}$ FP")
-    ax_d.bar(xd + 1.5 * wd * 0.85, v_fp_2s, wd * 0.85, color=OI["teal"], edgecolor=OI["black"], lw=0.45, label="AM-cutoff 2-stage FP")
-    for i in range(len(c_specs)):
-        ax_d.text(xd[i] - 0.5 * wd * 0.85, v_gl[i] + 0.8, str(v_gl[i]), ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=OI["crimson"])
-        ax_d.text(xd[i] + 1.5 * wd * 0.85, v_fp_2s[i] + 0.8, str(v_fp_2s[i]), ha="center", va="bottom", fontsize=6.0, fontweight="bold", color=OI["teal"])
+    xd = np.arange(len(d_groups)) * 1.48
+    wd = 0.24
+    bar_meta = [
+        ("Raw", OI["vermilion"], -2.0 * wd),
+        ("Tiled OCR-hybrid", OI["green"], -1.0 * wd),
+        ("Adaptive band (24%)", OI["sky"], 0.0),
+        ("Blind bottom-18%", OI["navy"], 1.0 * wd),
+        ("Blind bottom-20%", OI["gray"], 2.0 * wd),
+    ]
+    for i, grp in enumerate(d_groups):
+        vals = [100.0 * v if v is not None else None for v in grp[1:]]
+        # Plot bars and use rotated vertical crisp labels above each bar so ZERO collision is possible!
+        for j, ((blbl, bcol, boff), vv) in enumerate(zip(bar_meta, vals)):
+            if vv is None:
+                # Explicitly mark Raw on AM-187 as "N/A" (A34!)
+                ax_d.text(xd[i] + boff, 3.0, "N/A", ha="center", va="bottom", fontsize=5.8, color=OI["gray"], rotation=90, fontweight="bold")
+                continue
+            ax_d.bar(xd[i] + boff, vv, wd * 0.88, color=bcol, edgecolor=OI["black"], lw=0.45, label=blbl if i == 0 else None)
+            ax_d.text(xd[i] + boff, vv + 2.0, f"{vv:.1f}%", ha="center", va="bottom", fontsize=5.9, rotation=90,
+                      fontweight="bold" if j == 1 else "normal", color=bcol if j in (0, 1) else OI["black"])
 
     ax_d.set_xticks(xd)
-    ax_d.set_xticklabels([lbl for _, lbl in c_specs], fontsize=6.2)
-    ax_d.set_ylabel("Count (of 200 evaluations)")
-    ax_d.set_ylim(0, 36)
-    ax_d.set_title("(d) Fixed-pixel, mismatched & single-sided bars", loc="left")
-    ax_d.legend(frameon=True, framealpha=0.94, fontsize=5.5, loc="upper right")
+    ax_d.set_xticklabels([g[0] for g in d_groups], fontsize=6.4)
+    ax_d.set_ylabel("Accurate registrations ≤ 20 px (%)")
+    ax_d.set_ylim(0, 118)
+    ax_d.set_yticks([0, 20, 40, 60, 80, 100])
+    ax_d.set_title("(d) Accuracy across remediation baselines (all 6 matchers)", loc="left", fontsize=7.9)
+    ax_d.legend(frameon=True, framealpha=0.95, fontsize=5.5, loc="upper right", ncol=2)
     ax_d.grid(axis="y", color=OI["lightgray"], lw=0.5, zorder=0)
     ax_d.set_axisbelow(True)
 
@@ -642,301 +665,366 @@ def make_fig3(v4: dict) -> None:
 
 
 # =============================================================================
-# FIGURE 4: Post-Remediation Primary QC Benchmark + Raw & Scene-Disjoint OOS Pareto (A01)
+# FIGURE 4: Post-Remediation Screening & Per-Matcher Held-Out Operating Points — v6 (A3, A5, A27, A31, A41)
 # =============================================================================
-def make_fig4(v4: dict) -> None:
-    fig = plt.figure(figsize=(7.8, 6.9))
-    gs = gridspec.GridSpec(2, 2, height_ratios=[1.02, 1.05], width_ratios=[1.0, 1.04], hspace=0.46, wspace=0.28)
+def make_fig4(v6: dict) -> None:
+    v5 = v6["v5"]
+    loc = v6["local_v6"]
+    fig = plt.figure(figsize=(8.2, 6.95))
+    gs = gridspec.GridSpec(2, 2, height_ratios=[1.02, 1.08], width_ratios=[0.96, 1.08], hspace=0.50, wspace=0.35)
+
+    sc5 = v5["arm6_6e"]["screening_5seed"]
+    extras = v5["addons"]["arm3_4_extras"]
+    dof = loc["statistical_audits"]["dof_norm_rres"]
 
     det_specs = [
-        ("s1", "$S_{\\mathrm{inl}}$"),
-        ("n_inl", "$n_{\\mathrm{inl}}$"),
-        ("sum_conf", "$\\Sigma$Conf"),
-        ("neg_res", "$-R_{\\mathrm{res}}$"),
-        ("neg_rot7", "$-E_{7^\\circ}$"),
-        ("neg_crop90", "$-E_{90\\%}$"),
-        ("g8_max", "$G_{8\\times 8}$"),
-        ("two_stage_n", "2-stage"),
-        ("s_g", "$S_g$"),
-        ("n_inl_g", "$n_{\\mathrm{inl},g}$"),
+        ("s_inl", "$S_{\\mathrm{inl}}$", "arm6"),
+        ("n_inl", "$n_{\\mathrm{inl}}$", "arm6"),
+        ("sum_conf", "$\\Sigma$Conf", "dof"),
+        ("r_res_dof", "$R_{\\mathrm{res,DoF}}$", "dof"),
+        ("neg_rot7", "$E_{7^\\circ}$ (2×)", "arm4"),
+        ("neg_crop90", "$E_{90\\%}$ (2×)", "arm4"),
+        ("cyc", "$C_{\\mathrm{cyc}}$ (2×)", "arm3"),
+        ("g8_max", "$G_{8\\times 8}$", "arm6"),
+        ("two_stage_n", "2-stage", "arm6"),
+        ("s_g", "$S_g$", "arm6"),
+        ("n_inl_g", "$n_{\\mathrm{inl},g}$", "arm6"),
+        ("fb_plus_ninlg", "$f_{\\mathrm{b}}+n_{\\mathrm{inl},g}$", "arm6"),
     ]
-    db = v4["amalgamatch_benchmark"]
 
-    # Panel (a) = Post-remediation Cropped FIRST (per A01!), Panel (b) = Raw
-    im_ref = None
-    for idx, (reg, ttl) in enumerate([
-        ("exact_crop", "(a) Post-remediation cropped (primary AUROC)"),
-        ("raw", "(b) Unremediated raw micrographs (AUROC)"),
-    ]):
-        ax = fig.add_subplot(gs[0, idx])
-        mat = np.zeros((len(ACTIVE5), len(det_specs)))
-        for i, bb in enumerate(ACTIVE5):
-            for j, (dk, _) in enumerate(det_specs):
-                mat[i, j] = float(db[bb][reg]["detectors"][dk]["auroc"])
-        im_ref = ax.imshow(mat, cmap="YlGnBu", vmin=0.45, vmax=1.00, aspect="auto")
-        for i in range(len(ACTIVE5)):
-            row_max_s = f"{float(np.max(mat[i])):.3f}"
-            for j in range(len(det_specs)):
-                val = mat[i, j]
-                is_max = f"{val:.3f}" == row_max_s
-                txt_col = "white" if val >= 0.76 else OI["black"]
-                ax.text(j, i, f"{val:.3f}", ha="center", va="center", fontsize=5.7,
-                        fontweight="bold" if is_max else "normal", color=txt_col)
-                if is_max:
-                    ax.add_patch(mpatches.Rectangle((j - 0.48, i - 0.48), 0.96, 0.96, fill=False, edgecolor="#D55E00", lw=1.05))
-        ax.set_xticks(np.arange(len(det_specs)))
-        ax.set_xticklabels([lbl for _, lbl in det_specs], rotation=40, ha="right", fontsize=6.2)
-        ax.set_yticks(np.arange(len(ACTIVE5)))
-        if idx == 0:
-            ax.set_yticklabels([f"{BB_SHORT[b]} ({db[b][reg]['sr20']})" for b in ACTIVE5], fontsize=6.6)
-        else:
-            ax.set_yticklabels([f"({db[b][reg]['sr20']})" for b in ACTIVE5], fontsize=6.4)
-        ax.set_title(ttl, loc="left", fontsize=7.8)
-        for sp in ax.spines.values():
-            sp.set_visible(True)
-            sp.set_linewidth(0.5)
+    # (a) Full-width top heatmap (ALL 6 matchers x 12 scores incl. SigmaConf & R_res,DoF!)
+    ax_a = fig.add_subplot(gs[0, 0:2])
+    mat = np.full((len(ALL6), len(det_specs)), np.nan)
+    for i, bb in enumerate(ALL6):
+        d6 = sc5[bb]["am_187"]["detectors"]
+        d4 = extras[bb]["cropped_v4"].get("detectors", {})
+        d3c = extras[bb]["cropped_v3_cyc"]
+        for j, (dk, _, src) in enumerate(det_specs):
+            if src == "arm6":
+                mat[i, j] = float(d6[dk]["auroc"])
+            elif src == "dof":
+                mat[i, j] = float(dof[bb]["sum_conf_auroc"] if dk == "sum_conf" else dof[bb]["r_res_dof_auroc"])
+            elif src == "arm4" and dk in d4:
+                mat[i, j] = float(d4[dk]["auroc"])
+            elif src == "arm3" and "auroc" in d3c:
+                mat[i, j] = float(d3c["auroc"])
 
-    cbar = fig.colorbar(im_ref, ax=fig.axes[1], fraction=0.044, pad=0.03)
+    im_ref = ax_a.imshow(mat, cmap="YlGnBu", vmin=0.45, vmax=1.00, aspect="auto")
+    for i in range(len(ALL6)):
+        row_max_s = f"{float(np.nanmax(mat[i])):.3f}"
+        for j in range(len(det_specs)):
+            val = mat[i, j]
+            if not np.isfinite(val):
+                ax_a.text(j, i, "—", ha="center", va="center", fontsize=6.0, color=OI["gray"])
+                continue
+            is_max = f"{val:.3f}" == row_max_s
+            txt_col = "white" if val >= 0.76 else OI["black"]
+            ax_a.text(j, i, f"{val:.3f}", ha="center", va="center", fontsize=6.1,
+                      fontweight="bold" if is_max else "normal", color=txt_col)
+            if is_max:
+                ax_a.add_patch(mpatches.Rectangle((j - 0.48, i - 0.48), 0.96, 0.96, fill=False, edgecolor="#D55E00", lw=1.05))
+    ax_a.set_xticks(np.arange(len(det_specs)))
+    ax_a.set_xticklabels([lbl for _, lbl, _ in det_specs], rotation=24, ha="right", fontsize=6.6)
+    ax_a.set_yticks(np.arange(len(ALL6)))
+    ax_a.set_yticklabels([f"{BB_SHORT[b]} ({sc5[b]['am_187']['detectors']['n_inl']['n_pos_mean']:.1f}, {sc5[b]['am_187']['detectors']['n_inl']['n_seeds']}s)" for b in ALL6], fontsize=6.7)
+    ax_a.set_title("(a) Post-remediation AmalgaMatch-187 AUROC across all 6 matchers (n = 187 pairs; 5-seed dense means)", loc="left", fontsize=7.9)
+    for sp in ax_a.spines.values():
+        sp.set_visible(True)
+        sp.set_linewidth(0.5)
+    cbar = fig.colorbar(im_ref, ax=ax_a, fraction=0.022, pad=0.02)
     cbar.set_label("AUROC (≤ 20 px)", fontsize=6.8)
-    cbar.ax.tick_params(labelsize=6.2)
+    cbar.ax.tick_params(labelsize=6.3)
 
-    # (c) Paired ΔAUROC (2-stage minus comparators, 95% scene-cluster CI) on Cropped AmalgaMatch
-    ax_c = fig.add_subplot(gs[1, 0])
-    ax_c.axvline(0.0, color=OI["black"], ls="--", lw=0.85, zorder=1)
+    # (b) 5-seed paired ΔAUROC (2-stage minus comparators) with seed×cluster 95% CIs (n = 187, 5 active matchers)
+    ax_b = fig.add_subplot(gs[1, 0])
+    ax_b.axvspan(-0.02, 0.02, color="#E8F5E9", alpha=0.85, zorder=0, label="±0.02 reference band")
+    ax_b.axvline(0.0, color=OI["black"], ls="--", lw=0.85, zorder=1)
     y_base = np.arange(len(ACTIVE5))
     comps = [
-        ("s1", "vs. $S_{\\mathrm{inl}}$", OI["crimson"], "o"),
+        ("s_inl", "vs. $S_{\\mathrm{inl}}$", OI["crimson"], "o"),
         ("n_inl", "vs. $n_{\\mathrm{inl}}$", OI["blue"], "s"),
-        ("g8_max", "vs. $G_{8\\times 8}$", OI["gray"], "^"),
+        ("s_g", "vs. $S_g$", OI["orange"], "^"),
         ("n_inl_g", "vs. $n_{\\mathrm{inl},g}$", OI["plum"], "D"),
-        ("neg_crop90", "vs. $-E_{90\\%}$ (2×)", OI["orange"], "v"),
+        ("fb_plus_ninlg", "vs. $f_{\\mathrm{b}}+n_{\\mathrm{inl},g}$", OI["teal"], "v"),
     ]
     offsets = np.linspace(-0.28, 0.28, len(comps))
     for ci, (ck, lbl, col_c, mk) in enumerate(comps):
         pts, los, his = [], [], []
         for bb in ACTIVE5:
-            d = db[bb]["exact_crop"]["deltas"]["two_stage_n"][ck]
+            d = sc5[bb]["am_187"]["deltas"]["two_stage_n"][ck]
             pt = d["delta"]
             lo, hi = d["ci95"]
             pts.append(pt)
             los.append(max(0.0, pt - lo))
             his.append(max(0.0, hi - pt))
-        ax_c.errorbar(pts, y_base + offsets[ci], xerr=[los, his], fmt=mk, color=col_c,
-                      markersize=3.8, elinewidth=0.95, capsize=1.8, label=lbl, zorder=4)
-    ax_c.set_yticks(y_base)
-    ax_c.set_yticklabels([BB_SHORT[b] for b in ACTIVE5], fontsize=6.7)
-    ax_c.invert_yaxis()
-    ax_c.set_xlabel("$\\Delta$AUROC (2-stage $-$ baseline, 95% scene CI)")
-    ax_c.set_xlim(-0.08, 0.30)
-    ax_c.set_title("(c) Post-crop parity & 2× equivariance gain", loc="left", fontsize=7.8)
-    ax_c.legend(frameon=True, framealpha=0.94, fontsize=5.6, loc="lower right")
-    ax_c.grid(axis="x", color=OI["lightgray"], lw=0.5, zorder=0)
+        ax_b.errorbar(pts, y_base + offsets[ci], xerr=[los, his], fmt=mk, color=col_c,
+                      markersize=3.8, elinewidth=0.9, capsize=1.7, label=lbl, zorder=4)
+    ax_b.set_yticks(y_base)
+    ax_b.set_yticklabels([BB_SHORT[b] for b in ACTIVE5], fontsize=6.7)
+    ax_b.invert_yaxis()
+    ax_b.set_xlabel("$\\Delta$AUROC (2-stage $-$ comparator, 95% CI)")
+    ax_b.set_xlim(-0.085, 0.28)
+    ax_b.set_title("(b) Paired score differences (n = 187, 5 active)", loc="left", fontsize=7.8)
+    ax_b.legend(frameon=True, framealpha=0.95, fontsize=5.6, loc="lower right")
+    ax_b.grid(axis="x", color=OI["lightgray"], lw=0.5, zorder=0)
+    ax_b.set_axisbelow(True)
+
+    # (c) Per-matcher held-out AM test (9 subclasses, 5-seed propagated, cluster CIs! NO pooled 96%! A3, A27, A31)
+    #     + Strict subclass-disjoint 40x5 Tiled OCR-Hybrid vs Blind-18% operating points!
+    ax_c = fig.add_subplot(gs[1, 1])
+    t8 = v6["table8_5seed"]["am_test_5seed_ops"]
+    e2e_st = v6["arm7_remediation"]["synth_40x5"]["e2e_strict_subclass_disjoint"]["results"]
+    bars_spec = []
+    for bb, col_b in [
+        ("minima_sp_lg", OI["blue"]),
+        ("minima_loftr", OI["sky"]),
+        ("ma_roma", OI["orange"]),
+        ("romav2", OI["purple"]),
+        ("minima_roma", OI["vermilion"]),
+    ]:
+        o = t8[bb]
+        prec = o["prec_mean"] or 0.0
+        ci = o["prec_ci95_cluster"] or [prec, prec]
+        rec = (o["tp_mean"] / max(o["pos_mean"], 1e-6))
+        bars_spec.append((f"{BB_SHORT[bb]}\n(AM, n=66)", prec, ci, rec, col_b))
+    # Add strict subclass-disjoint 40x5 tiled OCR-hybrid & blind-18% (5 active matchers, n=1,000)
+    for k_t, lbl_t, col_t in [
+        ("ocr_hybrid_tiled", "40×5 Tiled\n(5 active, n=1k)", OI["green"]),
+        ("blind_bot18", "40×5 Bot-18%\n(5 active, n=1k)", OI["gray"]),
+    ]:
+        r_e = e2e_st[k_t]["active5"]
+        p_e = r_e["prec"] or 0.0
+        ci_e = r_e["prec_ci95"] or [p_e, p_e]
+        bars_spec.append((lbl_t, p_e, ci_e, r_e["recall"], col_t))
+
+    xc = np.arange(len(bars_spec)) * 1.22
+    precs = [100.0 * b[1] for b in bars_spec]
+    p_lo = [100.0 * max(0.0, b[1] - b[2][0]) for b in bars_spec]
+    p_hi = [100.0 * max(0.0, b[2][1] - b[1]) for b in bars_spec]
+    recs = [100.0 * b[3] for b in bars_spec]
+    cols = [b[4] for b in bars_spec]
+
+    ax_c.bar(xc - 0.21, precs, 0.37, yerr=[p_lo, p_hi], capsize=2.0, error_kw=dict(lw=0.85, ecolor=OI["black"]),
+             color=cols, edgecolor=OI["black"], lw=0.45, label="Precision [cluster 95% CI]")
+    ax_c.bar(xc + 0.21, recs, 0.37, color=OI["lightgray"], edgecolor=OI["black"], lw=0.45, hatch="///", label="Retained positives (recall)")
+    ax_c.axvline(4.5 * 1.22, color=OI["black"], ls=":", lw=0.8)
+    for i in range(len(bars_spec)):
+        top_p = precs[i] + p_hi[i]
+        ax_c.text(xc[i] - 0.21, top_p + 3.2, f"{precs[i]:.0f}%", ha="center", va="bottom", fontsize=5.8, fontweight="bold", color=OI["black"])
+        ax_c.text(xc[i] + 0.21, recs[i] + 2.4, f"{recs[i]:.0f}%", ha="center", va="bottom", fontsize=5.8, color=OI["gray"])
+
+    ax_c.set_xticks(xc)
+    ax_c.set_xticklabels([b[0] for b in bars_spec], rotation=28, ha="right", fontsize=5.7)
+    ax_c.set_ylabel("Rate (%)")
+    ax_c.set_ylim(0, 138)
+    ax_c.set_yticks([0, 20, 40, 60, 80, 100])
+    ax_c.set_title("(c) Held-out precision (cluster CI) & yield (5%-FPR cutoff)", loc="left", fontsize=7.8)
+    ax_c.legend(frameon=True, framealpha=0.95, fontsize=5.6, loc="upper center", ncol=2)
+    ax_c.grid(axis="y", color=OI["lightgray"], lw=0.5, zorder=0)
     ax_c.set_axisbelow(True)
-
-    # (d) Strictly scene-disjoint 5-vendor OOS Precision vs Recall (Youden & 5%-FPR) across ALL 7 detectors!
-    ax_d = fig.add_subplot(gs[1, 1])
-    mv_p = v4["mv4b_pooled_active5"]["scene_disjoint_15sc"]
-    det_plot = [
-        ("s1", "$S_{\\mathrm{inl}}$", OI["crimson"], "o"),
-        ("n_inl", "$n_{\\mathrm{inl}}$", OI["orange"], "s"),
-        ("sum_conf", "$\\Sigma$Conf", "#8C564B", "P"),
-        ("g8_max", "$G_{8\\times 8}$", OI["gray"], "^"),
-        ("n_inl_g", "$n_{\\mathrm{inl},g}$", OI["plum"], "D"),
-        ("s_g", "$S_g$", OI["blue"], "v"),
-        ("two_stage_n", "2-stage", OI["teal"], "*"),
-    ]
-    for dk, lbl, col_c, mk in det_plot:
-        dy = mv_p["youden"][dk]
-        d5 = mv_p["fpr5"][dk]
-        ms = 8.5 if dk == "two_stage_n" else 5.5
-        ax_d.plot([100 * dy["rec"], 100 * d5["rec"]], [100 * dy["prec"], 100 * d5["prec"]], color=col_c, lw=0.9, ls=":", alpha=0.65, zorder=2)
-        ax_d.scatter(100 * dy["rec"], 100 * dy["prec"], s=ms**2, marker=mk, color=col_c, edgecolor=OI["black"], lw=0.5, zorder=5, label=lbl)
-        ax_d.scatter(100 * d5["rec"], 100 * d5["prec"], s=(ms * 0.85)**2, marker=mk, facecolors="white", edgecolors=col_c, lw=1.1, zorder=4)
-
-    # Clean non-overlapping callouts on key Pareto points
-    ax_d.annotate("2-stage Youden\n(87.6% P, 6 lock FP)", xy=(88.3, 87.6), xytext=(62, 95.5),
-                  fontsize=5.8, fontweight="bold", color=OI["teal"],
-                  arrowprops=dict(arrowstyle="->", color=OI["teal"], lw=0.8))
-    ax_d.annotate("2-stage 5%-FPR\n(94.9% P, 5 lock FP)", xy=(42.2, 94.9), xytext=(45, 76),
-                  fontsize=5.6, color=OI["teal"],
-                  arrowprops=dict(arrowstyle="->", color=OI["teal"], lw=0.75))
-    ax_d.text(59, 60, "Filled: Youden\nOpen: 5%-FPR", fontsize=5.8, color=OI["black"],
-              bbox=dict(boxstyle="square,pad=0.32", facecolor="#F8F9FA", edgecolor="#CCCCCC", lw=0.6))
-
-    ax_d.set_xlabel("Recall on 5-vendor suite (%)")
-    ax_d.set_ylabel("Precision on 5-vendor suite (%)")
-    ax_d.set_xlim(25, 98)
-    ax_d.set_ylim(24, 105)
-    ax_d.set_title("(d) Scene-disjoint 5-vendor operating points", loc="left", fontsize=7.8)
-    ax_d.legend(frameon=True, framealpha=0.95, fontsize=5.4, loc="lower center", ncol=4, columnspacing=0.9, handletextpad=0.35)
-    ax_d.grid(color=OI["lightgray"], lw=0.5, zorder=0)
-    ax_d.set_axisbelow(True)
 
     save_fig(fig, "Fig4_detector_benchmark")
 
 
 # =============================================================================
-# FIGURE 5: Physical EBSD Grain Consequence, LOO Noise, & External Transfer (A08, A16, A29)
+# FIGURE 5: Normalized EBSD Grain Retention (d50,area), 4-Lab LOO, Classical vs Neural, & Cluster-Disjoint Calibration — v6 (A4, A11)
 # =============================================================================
-def make_fig5(v4: dict) -> None:
-    fig = plt.figure(figsize=(7.8, 6.8))
-    gs = gridspec.GridSpec(2, 2, height_ratios=[1.0, 1.05], hspace=0.44, wspace=0.32)
+def make_fig5(v5: dict, loc: dict) -> None:
+    fig = plt.figure(figsize=(8.2, 7.25))
+    gs = gridspec.GridSpec(2, 2, height_ratios=[1.02, 1.05], hspace=0.48, wspace=0.35)
 
-    # (a) Real EBSD crystallographic grain-assignment accuracy vs physical shift (um) — A16!
+    # (a) Normalized EBSD grain-ID retention vs shift / d50,area (ASTM E2627 >=10 px + symmetry, A11!)
     ax_a = fig.add_subplot(gs[0, 0])
-    eb = v4["ebsd_grain_curves"]
+    eb = loc["ebsd_area_weighted"]
     specs_eb = [
-        ("Manchester_Zr4", "Manchester Zr-4 (0.1 μm step)", OI["blue"], "o"),
-        ("NIST_IN625_s200", "NIST IN625 (1.0 μm step)", OI["green"], "s"),
-        ("NIST_IN718_s100", "NIST IN718 (1.0 μm step)", OI["vermilion"], "^"),
+        ("Manchester_Zr4", "Zr-4 (6/mmm, $d_{50,\\mathrm{area}}$ = 9.08 µm)", OI["blue"], "o", 3.31 / 9.08),
+        ("NIST_IN718_s100", "IN718 (m-3m, $d_{50,\\mathrm{area}}$ = 11.17 µm)", OI["vermilion"], "^", 19.8 / 11.17),
+        ("NIST_IN625_s200", "IN625 (m-3m, $d_{50,\\mathrm{area}}$ = 17.98 µm)", OI["green"], "s", 19.8 / 17.98),
     ]
-    for k, lbl, col_c, mk in specs_eb:
+    for k, lbl, col_c, mk, one_pct_ratio in specs_eb:
         c = eb[k]["curve"]
-        xs = [r["shift_um"] for r in c if r["shift_um"] <= 40.0]
-        ys = [100.0 * r["same_grain_frac"] for r in c if r["shift_um"] <= 40.0]
-        ax_a.plot(xs, ys, marker=mk, markersize=3.6, lw=1.35, color=col_c, label=lbl)
+        xs = [r["shift_over_d50_area"] for r in c if r["shift_over_d50_area"] <= 2.35]
+        ys = [100.0 * r["same_grain_id_iso"] for r in c if r["shift_over_d50_area"] <= 2.35]
+        ax_a.plot(xs, ys, marker=mk, markersize=4.0, lw=1.45, color=col_c, label=lbl)
+        # Highlight 1%-diagonal operating point on each alloy's curve
+        y_1p = np.interp(one_pct_ratio, xs, ys)
+        ax_a.scatter([one_pct_ratio], [y_1p], s=42, facecolors="none", edgecolors=col_c, lw=1.35, zorder=6)
 
-    ax_a.axvline(3.31, color=OI["blue"], ls="--", lw=0.85, alpha=0.8)
-    ax_a.text(3.7, 83, "Manch.\n1% diag\n(3.3 μm)", fontsize=5.5, color=OI["blue"])
-    ax_a.axvline(19.8, color=OI["vermilion"], ls="--", lw=0.85, alpha=0.8)
-    ax_a.text(20.4, 34, "NIST 1% diag\n(19.8 μm):\n2–11% same grain", fontsize=5.5, color=OI["vermilion"])
-    ax_a.set_xlabel("Registration shift error (μm)")
-    ax_a.set_ylabel("Same-grain pixels (< 5° misori., %)")
-    ax_a.set_xlim(0, 38)
-    ax_a.set_ylim(0, 105)
-    ax_a.set_title("(a) Downstream EBSD grain assignment vs. error", loc="left")
-    ax_a.legend(frameon=True, framealpha=0.94, fontsize=5.6, loc="upper right")
+    ax_a.axhline(80.0, color=OI["gray"], ls=":", lw=0.9)
+    ax_a.text(2.28, 81.5, "80% grain retention ($\\varepsilon \\leq 0.05$–$0.10\\,d_{50,\\mathrm{area}}$)", ha="right", va="bottom", fontsize=5.6, color=OI["gray"])
+    ax_a.annotate("1% diag points\n(circled)", xy=(1.10, 8.4), xytext=(1.12, 34),
+                  fontsize=5.6, fontweight="bold", color=OI["black"],
+                  arrowprops=dict(arrowstyle="->", color=OI["black"], lw=0.8))
+    ax_a.text(0.82, 57, "Local ECC refinement:\n• NIST BSE (1% diag): 12/12 → 0.91 px\n• NIST BSE (150 px lock): 0/12\n• EBSD–DIC (0.5%): 0/8 converged",
+              fontsize=5.4, color=OI["black"], va="center",
+              bbox=dict(boxstyle="square,pad=0.30", facecolor="#F8F9FA", edgecolor="#BBBBBB", lw=0.6))
+    ax_a.set_xlabel("Normalized registration error ($\\varepsilon / d_{50,\\mathrm{area}}$)")
+    ax_a.set_ylabel("Same ASTM E2627 grain ID (%)")
+    ax_a.set_xlim(0, 2.35)
+    ax_a.set_ylim(0, 108)
+    ax_a.set_title("(a) Master EBSD grain-ID retention curve (3 alloys)", loc="left", fontsize=7.9)
+    ax_a.legend(frameon=True, framealpha=0.95, fontsize=5.5, loc="upper right")
     ax_a.grid(color=OI["lightgray"], lw=0.5, zorder=0)
     ax_a.set_axisbelow(True)
 
-    # (b) External 4-lab GT LOO landmark uncertainty vs tolerances (px + um annotated!)
+    # (b) 4-Lab Planar Homography vs Quadratic (12-DoF) vs Thin-Plate Spline LOO Distortion Decomposition
     ax_b = fig.add_subplot(gs[0, 1])
-    labs = ["NIST\n(n=41)", "Manchester\n(n=11)", "Weimar\n(n=3)", "NTNU\n(n=3)"]
-    med_sig = [4.45, 3.05, 19.89, 20.06]
-    max_sig = [4.89, 35.11, 28.47, 32.98]
-    tol_1p = [29.0, 16.1, 66.1, 52.1]
-    um_1p = ["19.8 μm", "3.3 μm", "12.5 μm", "uncal."]
-    xl = np.arange(len(labs))
-    ax_b.bar(xl - 0.19, med_sig, 0.34, color=OI["vermilion"], edgecolor=OI["black"], lw=0.45, label="Median GT $\\sigma_{\\mathrm{LOO}}$")
-    ax_b.bar(xl + 0.19, tol_1p, 0.34, color=OI["blue"], edgecolor=OI["black"], lw=0.45, label="Median 1%-diag tol.")
-    ax_b.scatter(xl - 0.19, max_sig, marker="D", s=22, color=OI["black"], zorder=5, label="Max GT $\\sigma_{\\mathrm{LOO}}$")
-    ax_b.axhline(20.0, color=OI["orange"], ls="--", lw=1.0, label="Fixed 20 px")
-    for i in range(len(labs)):
-        y_s = max(med_sig[i], max_sig[i]) + 2.5 if (max_sig[i] - med_sig[i]) < 7.0 else med_sig[i] + 1.4
-        ax_b.text(xl[i] - 0.19, y_s, f"{med_sig[i]:.1f}", ha="center", va="bottom", fontsize=5.9, color=OI["vermilion"], fontweight="bold")
-        ax_b.text(xl[i] + 0.19, tol_1p[i] + 1.6, f"{tol_1p[i]:.1f}\n({um_1p[i]})", ha="center", va="bottom", fontsize=5.3, color=OI["blue"], fontweight="bold",
-                  bbox=dict(facecolor="white", edgecolor="none", pad=0.25, alpha=0.88))
+    loo = v5["addons"]["loo_4labs"]
+    lab_specs = [
+        ("NIST_BSE_41", "NIST BSE\n(n = 41)"),
+        ("Manchester_11", "Manchester\n(n = 11)"),
+        ("NTNU_3", "NTNU EBSD\n(n = 3)"),
+        ("Weimar_3", "Weimar\n(n = 3)"),
+    ]
+    xl = np.arange(len(lab_specs))
+    wl = 0.25
+    v_hom = [loo[k]["hom_loo_med"] for k, _ in lab_specs]
+    v_pol = [loo[k]["poly2_loo_med"] for k, _ in lab_specs]
+    v_tps = [loo[k]["tps_loo_med"] for k, _ in lab_specs]
+    ax_b.bar(xl - wl, v_hom, wl, color=OI["vermilion"], edgecolor=OI["black"], lw=0.45, label="Planar homography (8-DoF)")
+    ax_b.bar(xl, v_pol, wl, color=OI["orange"], edgecolor=OI["black"], lw=0.45, label="Quadratic warp (12-DoF)")
+    ax_b.bar(xl + wl, v_tps, wl, color=OI["blue"], edgecolor=OI["black"], lw=0.45, label="Thin-plate spline (TPS)")
+    for i in range(len(lab_specs)):
+        ax_b.text(xl[i] - wl, v_hom[i] + 0.5, f"{v_hom[i]:.1f}", ha="center", va="bottom", fontsize=6.0, color=OI["vermilion"], fontweight="bold")
+        ax_b.text(xl[i] + wl, v_tps[i] + 0.5, f"{v_tps[i]:.1f}", ha="center", va="bottom", fontsize=6.0, color=OI["blue"], fontweight="bold")
+    ax_b.annotate("−72% residual\nunder TPS", xy=(2 + wl, v_tps[2] + 1.8), xytext=(0.40, 15.2),
+                  fontsize=5.8, fontweight="bold", color=OI["blue"],
+                  arrowprops=dict(arrowstyle="->", color=OI["blue"], lw=0.85))
     ax_b.set_xticks(xl)
-    ax_b.set_xticklabels(labs, fontsize=6.5)
-    ax_b.set_ylabel("Source pixels")
-    ax_b.set_ylim(0, 84)
-    ax_b.set_title("(b) External ground-truth LOO noise", loc="left")
-    ax_b.legend(frameon=True, framealpha=0.94, fontsize=5.6, loc="upper left")
+    ax_b.set_xticklabels([lbl for _, lbl in lab_specs], fontsize=6.4)
+    ax_b.set_ylabel("Median LOO residual (source px)")
+    ax_b.set_ylim(0, 26.5)
+    ax_b.set_title("(b) Four-lab planar vs. non-planar LOO residuals (n = 58)", loc="left", fontsize=7.9)
+    ax_b.legend(frameon=True, framealpha=0.95, fontsize=5.6, loc="upper left")
     ax_b.grid(axis="y", color=OI["lightgray"], lw=0.5, zorder=0)
     ax_b.set_axisbelow(True)
 
-    # (c) CrossModal-17 (15 clusters): finite base rate vs AM-calibrated 1%-diag operating points with cluster CIs
+    # (c) External-58 Accuracy (NIST-41 vs CrossModal-17): Classical SIFT & AKAZE vs ALL 6 Neural Matchers
     ax_c = fig.add_subplot(gs[1, 0])
-    ex4 = v4["external_v4"]
-    xc = np.arange(len(ACTIVE5))
-    fin_base = [100.0 * ex4[b]["1pct"]["cm17"]["finite_base_rate"] for b in ACTIVE5]
-    s1_r = [100.0 * (ex4[b]["1pct"]["cm17"]["detectors"]["s1"]["op_youden"]["acc_rate"] or 0.0) for b in ACTIVE5]
-    t2_r = [100.0 * (ex4[b]["1pct"]["cm17"]["detectors"]["two_stage_n"]["op_youden"]["acc_rate"] or 0.0) for b in ACTIVE5]
-    t2_lo = [t2_r[i] - 100.0 * ex4[b]["1pct"]["cm17"]["detectors"]["two_stage_n"]["op_youden"]["ci95_cluster"][0] for i, b in enumerate(ACTIVE5)]
-    t2_hi = [100.0 * ex4[b]["1pct"]["cm17"]["detectors"]["two_stage_n"]["op_youden"]["ci95_cluster"][1] - t2_r[i] for i, b in enumerate(ACTIVE5)]
-    t2_lbl = [f"{ex4[b]['1pct']['cm17']['detectors']['two_stage_n']['op_youden']['n_corr']}/{ex4[b]['1pct']['cm17']['detectors']['two_stage_n']['op_youden']['n_acc']}" for b in ACTIVE5]
+    cl_sa = v5["addons"]["classical_sift_akaze"]
+    sc5 = v5["arm6_6e"]["screening_5seed"]
+    ces = v5["arm6_6e"]["continuous_errors"]
+    methods_c = [("SIFT", "classical", "sift"), ("AKAZE", "classical", "akaze")] + [(BB_SHORT[b], "neural", b) for b in ALL6]
+    xc = np.arange(len(methods_c))
+    tot_1p, cm_1p, nist_1p, um_lbls = [], [], [], []
+    for lbl, kind, key in methods_c:
+        if kind == "classical":
+            t58 = cl_sa[f"external58__{key}__raw"]["sr1p"]
+            n_nist = min(41, t58)
+            n_cm = max(0, t58 - n_nist)
+            tot_1p.append(t58); nist_1p.append(n_nist); cm_1p.append(n_cm); um_lbls.append("")
+        else:
+            t58 = sc5[key]["ext_58"]["detectors"]["n_inl"]["n_pos_mean"]
+            n_cm = sc5[key]["crossmodal_17"]["detectors"]["n_inl"]["n_pos_mean"]
+            n_nist = max(0.0, t58 - n_cm)
+            tot_1p.append(t58); nist_1p.append(n_nist); cm_1p.append(n_cm)
+            med_u = ces[key].get("ext_58", {}).get("med_um")
+            um_lbls.append(f"{med_u:.2f}µm" if med_u is not None else "")
 
-    ax_c.bar(xc - 0.25, fin_base, 0.23, color=OI["lightgray"], edgecolor=OI["black"], lw=0.45, label="Finite-fit base rate")
-    ax_c.bar(xc, s1_r, 0.23, color=OI["crimson"], edgecolor=OI["black"], lw=0.45, label="AM $S_{\\mathrm{inl}}$ cutoff")
-    ax_c.bar(xc + 0.25, t2_r, 0.23, color=OI["teal"], edgecolor=OI["black"], lw=0.45, label="AM 2-stage (95% cl. CI)")
-    ax_c.errorbar(xc + 0.25, t2_r, yerr=[t2_lo, t2_hi], fmt="none", ecolor=OI["black"], elinewidth=0.9, capsize=2.2, zorder=5)
-    for i in range(len(ACTIVE5)):
-        ax_c.text(xc[i] + 0.25, t2_r[i] + t2_hi[i] + 2.5, t2_lbl[i], ha="center", va="bottom", fontsize=5.8, color=OI["teal"], fontweight="bold")
+    ax_c.bar(xc, nist_1p, 0.58, color=OI["slate"], edgecolor=OI["black"], lw=0.45, label="NIST BSE–BSE (of 41)")
+    ax_c.bar(xc, cm_1p, 0.58, bottom=nist_1p, color=OI["orange"], edgecolor=OI["black"], lw=0.45, label="CrossModal-17 (of 17)")
+    for i in range(len(methods_c)):
+        lbl_top = f"{tot_1p[i]:.0f}\n{um_lbls[i]}" if um_lbls[i] else f"{tot_1p[i]:.0f}"
+        ax_c.text(xc[i], tot_1p[i] + 1.2, lbl_top, ha="center", va="bottom", fontsize=5.6, fontweight="bold")
+    ax_c.axvline(1.5, color=OI["black"], ls=":", lw=0.85)
     ax_c.set_xticks(xc)
-    ax_c.set_xticklabels([BB_SHORT[b] for b in ACTIVE5], rotation=24, ha="right", fontsize=6.5)
-    ax_c.set_ylabel("Accepted accuracy on CM-17 (%)")
-    ax_c.set_ylim(0, 134)
-    ax_c.set_yticks([0, 20, 40, 60, 80, 100])
-    ax_c.set_title("(c) CrossModal-17 transfer (1% diag, 15 cl.)", loc="left")
-    ax_c.legend(frameon=True, framealpha=0.94, fontsize=5.5, loc="upper center", ncol=2)
+    ax_c.set_xticklabels([m[0] for m in methods_c], rotation=28, ha="right", fontsize=6.2)
+    ax_c.set_ylabel("Accurate pairs at 1% diag (of 58)")
+    ax_c.set_ylim(0, 72)
+    ax_c.set_title("(c) External-58 accuracy (n = 58; median µm above bars)", loc="left", fontsize=7.9)
+    ax_c.legend(frameon=True, framealpha=0.95, fontsize=5.6, loc="upper left")
     ax_c.grid(axis="y", color=OI["lightgray"], lw=0.5, zorder=0)
     ax_c.set_axisbelow(True)
 
-    # (d) 40 NIST Optical-to-BSE pairs (Arm 5D, 6 clusters): base rate vs AM 2-stage OP (chained + manual check!)
+    # (d) Strictly Cluster-Disjoint Calibration: External-58 (high base rate) vs AmalgaMatch-187 (low base rate) — A4!
     ax_d = fig.add_subplot(gs[1, 1])
-    d5d = v4["arm5d_nist_optical_bse"]
-    xd = np.arange(len(ACTIVE5))
-    om_base = [100.0 * d5d[b]["sr1p_chained"] / d5d[b]["n_total"] for b in ACTIVE5]
-    om_2s = [100.0 * d5d[b]["ops_1pct"]["two_stage_n"]["op_chained"]["acc_rate"] for b in ACTIVE5]
-    om_lo = [om_2s[i] - 100.0 * d5d[b]["ops_1pct"]["two_stage_n"]["op_chained"]["ci95_cluster"][0] for i, b in enumerate(ACTIVE5)]
-    om_hi = [100.0 * d5d[b]["ops_1pct"]["two_stage_n"]["op_chained"]["ci95_cluster"][1] - om_2s[i] for i, b in enumerate(ACTIVE5)]
-    om_man = [100.0 * d5d[b]["ops_1pct"]["two_stage_n"]["op_manual"]["acc_rate"] for b in ACTIVE5]
-    om_lbl = [f"{d5d[b]['ops_1pct']['two_stage_n']['op_chained']['n_corr']}/{d5d[b]['ops_1pct']['two_stage_n']['op_chained']['n_acc']}" for b in ACTIVE5]
+    cd = loc["cluster_disjoint_calibration"]
+    # Plot median + P10 lower tail for representative sparse (MINIMA-SP+LG) and dense (MA-RoMa) across both cohorts!
+    ns_ext = [5, 10, 15, 20, 30]
+    ns_am = [10, 20, 40, 60, 90]
+    for bb, col_b, mk, nm in [("minima_sp_lg", OI["blue"], "o", "MINIMA-SP+LG"), ("ma_roma", OI["vermilion"], "^", "MA-RoMa")]:
+        ex_med = [100.0 * cd["external_58"][bb][str(n)]["prec_med"] for n in ns_ext]
+        ex_p10 = [100.0 * cd["external_58"][bb][str(n)]["prec_p10"] for n in ns_ext]
+        ax_d.plot(ns_ext, ex_med, marker=mk, lw=1.55, markersize=4.2, color=col_b, label=f"Ext-58 (high base): {nm}")
+        ax_d.fill_between(ns_ext, ex_p10, ex_med, color=col_b, alpha=0.14)
 
-    ax_d.bar(xd - 0.25, om_base, 0.23, color=OI["lightgray"], edgecolor=OI["black"], lw=0.45, label="Unfiltered base (40 pairs)")
-    ax_d.bar(xd, om_2s, 0.23, color=OI["teal"], edgecolor=OI["black"], lw=0.45, label="AM 2-stage (chained, cl. CI)")
-    ax_d.bar(xd + 0.25, om_man, 0.23, color=OI["sky"], edgecolor=OI["black"], lw=0.45, label="Manual landmarks (n=4–8)")
-    ax_d.errorbar(xd, om_2s, yerr=[om_lo, om_hi], fmt="none", ecolor=OI["black"], elinewidth=0.9, capsize=2.2, zorder=5)
-    for i in range(len(ACTIVE5)):
-        y_top = max(om_2s[i] + om_hi[i], om_man[i])
-        ax_d.text(xd[i], y_top + 2.5, om_lbl[i], ha="center", va="bottom", fontsize=5.8, color=OI["teal"], fontweight="bold")
-    ax_d.set_xticks(xd)
-    ax_d.set_xticklabels([BB_SHORT[b] for b in ACTIVE5], rotation=24, ha="right", fontsize=6.5)
-    ax_d.set_ylabel("Accepted accuracy on NIST OM–BSE (%)")
-    ax_d.set_ylim(0, 134)
-    ax_d.set_yticks([0, 20, 40, 60, 80, 100])
-    ax_d.set_title("(d) NIST optical–BSE expansion (40 pairs, 6 cl.)", loc="left")
-    ax_d.legend(frameon=True, framealpha=0.94, fontsize=5.4, loc="upper center", ncol=2)
-    ax_d.grid(axis="y", color=OI["lightgray"], lw=0.5, zorder=0)
+        am_med = [100.0 * cd["amalgamatch_187"][bb][str(n)]["prec_med"] for n in ns_am]
+        am_p10 = [100.0 * cd["amalgamatch_187"][bb][str(n)]["prec_p10"] for n in ns_am]
+        ax_d.plot(ns_am, am_med, marker=mk, lw=1.45, ls="--", markersize=4.0, color=col_b, label=f"AM-187 (low base): {nm}")
+        ax_d.fill_between(ns_am, am_p10, am_med, color=col_b, alpha=0.09)
+
+    ax_d.axhline(85.0, color=OI["black"], ls=":", lw=0.9, label="85% target precision")
+    ax_d.text(62, 92.5, "Ext-58 (base 79–86%):\nN = 15 reaches 94–100% med.", fontsize=5.5, color=OI["blue"], fontweight="bold", ha="center",
+              bbox=dict(boxstyle="square,pad=0.25", facecolor="white", edgecolor="#CCE5FF", lw=0.6))
+    ax_d.text(56, 29.0, "AM-187 (base 16–31%, 19 clusters): N = 20–60 fails target\n(P10 = 29–60%, 26–47% abstain); shaded = P10 to median",
+              fontsize=5.4, color="#7A1C00", ha="center",
+              bbox=dict(boxstyle="square,pad=0.26", facecolor="#FFF5F2", edgecolor="#F5C6CB", lw=0.6))
+    ax_d.set_xlabel("Labeled target calibration pairs (N, cluster-disjoint)")
+    ax_d.set_ylabel("Held-out precision: median & P10 (%)")
+    ax_d.set_xticks([10, 20, 40, 60, 90])
+    ax_d.set_ylim(18, 106)
+    ax_d.set_title("(d) Cluster-disjoint calibration: high- vs. low-yield batches", loc="left", fontsize=7.9)
+    ax_d.legend(frameon=True, framealpha=0.95, fontsize=5.2, loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=2)
+    ax_d.grid(color=OI["lightgray"], lw=0.5, zorder=0)
     ax_d.set_axisbelow(True)
 
     save_fig(fig, "Fig5_external_transfer")
 
 
 # =============================================================================
-# SUPPLEMENTARY FIGURE S1: 5-Seed Stochasticity & Border-Width Sensitivity (Cited First!)
+# SUPPLEMENTARY FIGURE S1: 5-Seed Stochasticity & Border-Gate False Rejections — v6 (A5, A9)
 # =============================================================================
-def make_figs1(v3: dict) -> None:
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.5, 3.25))
+def make_figs1(v5: dict) -> None:
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.9, 3.5))
 
-    sh = v3["sham_5seed"]
+    sh = v5["addons"]["sham_5seed"]
     dense_list = ["ma_roma", "romav2", "minima_roma"]
-    xs = np.arange(len(dense_list)) * 1.15
-    w = 0.28
+    xs = np.arange(len(dense_list)) * 1.32
+    w = 0.30
     r_id = [100 * sh[b]["sham_identical"]["mean_flip_rate"] for b in dense_list]
     r_cr = [100 * sh[b]["sham_crop"]["mean_flip_rate"] for b in dense_list]
     r_in = [100 * sh[b]["sham_inpaint"]["mean_flip_rate"] for b in dense_list]
-    ax1.bar(xs - w, r_id, w * 0.92, color=OI["gray"], edgecolor=OI["black"], lw=0.45, label="Identical input (seed-only)")
-    ax1.bar(xs, r_cr, w * 0.92, color=OI["blue"], edgecolor=OI["black"], lw=0.45, label="Sham crop (8.6%)")
-    ax1.bar(xs + w, r_in, w * 0.92, color=OI["orange"], edgecolor=OI["black"], lw=0.45, label="Sham noise fill (8.6%)")
+    ax1.bar(xs - w, r_id, w * 0.88, color=OI["gray"], edgecolor=OI["black"], lw=0.45, label="Identical input (seed-only)")
+    ax1.bar(xs, r_cr, w * 0.88, color=OI["blue"], edgecolor=OI["black"], lw=0.45, label="Sham crop (8.6%)")
+    ax1.bar(xs + w, r_in, w * 0.88, color=OI["orange"], edgecolor=OI["black"], lw=0.45, label="Sham noise fill (8.6%)")
     for i in range(len(dense_list)):
-        ax1.text(xs[i] - w, r_id[i] + 0.6, f"{r_id[i]:.1f}%", ha="center", va="bottom", fontsize=5.8)
-        ax1.text(xs[i], r_cr[i] + 0.6, f"{r_cr[i]:.1f}%", ha="center", va="bottom", fontsize=5.8, color=OI["blue"])
-        ax1.text(xs[i] + w, r_in[i] + 0.6, f"{r_in[i]:.1f}%", ha="center", va="bottom", fontsize=5.8, color="#8A5200")
+        ax1.text(xs[i] - w, r_id[i] + 0.6, f"{r_id[i]:.1f}%", ha="center", va="bottom", fontsize=6.0)
+        ax1.text(xs[i] - 0.01, r_cr[i] + 0.6, f"{r_cr[i]:.1f}%", ha="center", va="bottom", fontsize=6.0, color=OI["blue"])
+        ax1.text(xs[i] + w + 0.02, r_in[i] + 0.6, f"{r_in[i]:.1f}%", ha="center", va="bottom", fontsize=6.0, color="#8A5200")
     ax1.set_xticks(xs)
-    ax1.set_xticklabels([BB_SHORT[b] for b in dense_list], fontsize=6.9)
+    ax1.set_xticklabels([BB_SHORT[b] for b in dense_list], fontsize=7.0)
     ax1.set_ylabel("Mean outcome change vs. seed 0 (%)")
-    ax1.set_ylim(0, 25)
-    ax1.set_title("(a) Five-seed variance on 20 sham pairs", loc="left", fontsize=7.8)
+    ax1.set_ylim(0, 26)
+    ax1.set_title("(a) Five-seed variance on bar-free sham pairs (n = 20)", loc="left", fontsize=7.8)
     ax1.legend(frameon=True, fontsize=5.8, loc="upper right")
     ax1.grid(axis="y", color=OI["lightgray"], lw=0.5)
     ax1.set_axisbelow(True)
 
-    db = v3["detector_benchmark"]
-    b_widths = [8, 10, 12, 15]
-    cols_m = [OI["blue"], OI["green"], OI["orange"], OI["purple"], OI["vermilion"]]
-    for bb, cc in zip(ACTIVE5, cols_m):
-        d_raw = db[bb]["raw"]["detectors"]
-        ys = [d_raw["s_g_b08"]["auroc"], d_raw["s_g_b10"]["auroc"], d_raw["s_g"]["auroc"], d_raw["s_g_b15"]["auroc"]]
-        ax2.plot(b_widths, ys, marker="o", lw=1.4, markersize=4.0, color=cc, label=BB_SHORT[bb])
-    ax2.set_xticks(b_widths)
-    ax2.set_xticklabels(["8%", "10%", "12%\n(default)", "15%"], fontsize=6.7)
-    ax2.set_xlabel("Outer border-band width")
-    ax2.set_ylabel("Raw AmalgaMatch $S_g$ AUROC")
-    ax2.set_ylim(0.89, 1.005)
-    ax2.set_title("(b) Sensitivity to outer border width", loc="left", fontsize=7.8)
-    ax2.legend(frameon=True, fontsize=5.7, loc="lower left", ncol=2)
-    ax2.grid(color=OI["lightgray"], lw=0.5)
+    # (b) Edge-feature false rejections across border-gate widths & collinearity (n = 118 accurate fits on 24 edge pairs)
+    no_raw = v5["arm6_6a_real"]["by_split_treatment"]["all6"]["non_overlapping"]["raw"]
+    ec = v5["arm6_6b_cgt_edge"]["edge_controls"]["all6"]
+    gates = [
+        ("$f_{\\mathrm{b},12}$", 100.0 * no_raw["gate_fb12_on_union"] / max(1, no_raw["union"]), 100.0 * ec["fb12_false_rej_rate"]),
+        ("$f_{\\mathrm{b},15}$", 100.0 * no_raw["gate_fb15_on_union"] / max(1, no_raw["union"]), 100.0 * ec["fb15_false_rej_rate"]),
+        ("$f_{\\mathrm{b},18}$", 100.0 * no_raw["gate_fb18_on_union"] / max(1, no_raw["union"]), 100.0 * ec["fb18_false_rej_rate"]),
+        ("$f_{\\mathrm{b},20}$", 100.0 * no_raw["gate_fb20_on_union"] / max(1, no_raw["union"]), 100.0 * ec["fb20_false_rej_rate"]),
+        ("Collin.\n(<0.04)", 100.0 * no_raw["gate_collin04_on_union"] / max(1, no_raw["union"]), 100.0 * ec["collin04_false_rej_rate"]),
+    ]
+    xg = np.arange(len(gates))
+    wg = 0.35
+    ax2.bar(xg - wg / 2, [g[1] for g in gates], wg, color=OI["teal"], edgecolor=OI["black"], lw=0.45, label="Trigger rate on raw non-ov. locks (n = 96)")
+    ax2.bar(xg + wg / 2, [g[2] for g in gates], wg, color=OI["vermilion"], edgecolor=OI["black"], lw=0.45, label="False rejection on edge controls (n = 118)")
+    for i, g in enumerate(gates):
+        ax2.text(xg[i] - wg / 2, g[1] + 1.8, f"{g[1]:.0f}%", ha="center", va="bottom", fontsize=6.0, color=OI["teal"], fontweight="bold")
+        ax2.text(xg[i] + wg / 2, g[2] + 1.8, f"{g[2]:.0f}%", ha="center", va="bottom", fontsize=6.0, color=OI["vermilion"], fontweight="bold")
+    ax2.set_xticks(xg)
+    ax2.set_xticklabels([g[0] for g in gates], fontsize=6.6)
+    ax2.set_ylabel("Rate (%)")
+    ax2.set_ylim(0, 136)
+    ax2.set_yticks([0, 20, 40, 60, 80, 100])
+    ax2.set_title("(b) Border-gate triggers vs. edge-control false rejections", loc="left", fontsize=7.8)
+    ax2.legend(frameon=True, fontsize=5.6, loc="upper center")
+    ax2.grid(axis="y", color=OI["lightgray"], lw=0.5)
     ax2.set_axisbelow(True)
 
     plt.tight_layout()
@@ -944,12 +1032,12 @@ def make_figs1(v3: dict) -> None:
 
 
 # =============================================================================
-# SUPPLEMENTARY FIGURE S2: Descriptive LTT Calibration & End-to-End Tau Trade-off (Arm 5E)
+# SUPPLEMENTARY FIGURE S2: Pre-Specified LTT Failure & Decoupled Threshold Envelope — v6 (A18, A29, A30)
 # =============================================================================
-def make_figs2(v4: dict, v3: dict) -> None:
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.6, 3.35))
+def make_figs2(v5: dict) -> None:
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.9, 3.65))
 
-    sc = v3["si_calibration"]
+    sc = v5["addons"]["ltt_calibration"]
     labels = ["MA-RoMa\nLOGO 20 px", "MINIMA-RoMa\nLOGO 20 px", "MA-RoMa\nLOGO 1%", "MINIMA-RoMa\nLOGO 1%", "MINIMA-RoMa\nScene 50/50"]
     covs = [
         100 * sc["ma_roma"]["logo_20px_a10"]["cov"],
@@ -966,40 +1054,46 @@ def make_figs2(v4: dict, v3: dict) -> None:
         100 * (sc["minima_roma"]["in_domain_scene_splits_1pct_a10"]["mean_err"] or 0.0),
     ]
     x = np.arange(len(labels))
-    ax1.bar(x - 0.18, covs, 0.34, color=OI["blue"], edgecolor=OI["black"], lw=0.45, label="Coverage (%)")
-    ax1.bar(x + 0.18, errs, 0.34, color=OI["vermilion"], edgecolor=OI["black"], lw=0.45, label="Accepted error (%)")
-    ax1.axhline(10.0, color=OI["black"], ls="--", lw=0.9, label="Target α = 10%")
+    ax1.bar(x - 0.19, covs, 0.35, color=OI["blue"], edgecolor=OI["black"], lw=0.45, label="Coverage (%)")
+    ax1.bar(x + 0.19, errs, 0.35, color=OI["vermilion"], edgecolor=OI["black"], lw=0.45, label="Accepted error (%)")
+    ax1.axhline(10.0, color=OI["black"], ls="--", lw=0.9, label="Target \u03b1 = 10%")
     for i in range(len(labels)):
         if covs[i] == 0:
-            ax1.text(x[i], 2.5, "Abstained", ha="center", va="bottom", fontsize=5.6, color=OI["gray"])
+            ax1.text(x[i], 2.5, "Abstained\n(n < 29)", ha="center", va="bottom", fontsize=5.6, color=OI["gray"])
         else:
-            ax1.text(x[i] - 0.18, covs[i] + 1.2, f"{covs[i]:.1f}%", ha="center", va="bottom", fontsize=5.6, color=OI["blue"])
-            ax1.text(x[i] + 0.18, errs[i] + 1.2, f"{errs[i]:.1f}%", ha="center", va="bottom", fontsize=5.6, color=OI["vermilion"], fontweight="bold",
-                     bbox=dict(facecolor="white", edgecolor="none", alpha=0.88, pad=0.3), zorder=6)
+            ax1.text(x[i] - 0.19, covs[i] + 1.2, f"{covs[i]:.1f}%", ha="center", va="bottom", fontsize=5.7, color=OI["blue"])
+            ax1.text(x[i] + 0.19, errs[i] + 1.2, f"{errs[i]:.1f}%", ha="center", va="bottom", fontsize=5.7, color=OI["vermilion"], fontweight="bold",
+                     bbox=dict(facecolor="white", edgecolor="none", alpha=0.88, pad=0.25), zorder=6)
     ax1.set_xticks(x)
-    ax1.set_xticklabels(labels, rotation=22, ha="right", fontsize=6.2)
+    ax1.set_xticklabels(labels, rotation=20, ha="right", fontsize=6.1)
     ax1.set_ylabel("Percentage (%)")
-    ax1.set_ylim(0, 58)
-    ax1.set_title("(a) Descriptive fixed-grid LTT (α = 0.10, δ = 0.05)", loc="left", fontsize=7.6)
-    ax1.legend(frameon=True, fontsize=5.7, loc="upper right")
+    ax1.set_ylim(0, 60)
+    ax1.set_title("(a) Pre-specified LTT transfer (n = 187; \u03b1 = 0.10)", loc="left", fontsize=7.6)
+    ax1.legend(frameon=True, fontsize=5.6, loc="upper right")
     ax1.grid(axis="y", color=OI["lightgray"], lw=0.5)
     ax1.set_axisbelow(True)
 
-    # (b) End-to-end MAGSAC++ threshold trade-off (Arm 5E: τ = 5.5 px vs 0.3% diag on cropped AM)
-    r5e = v4["arm5e_tau_qc_audit"]
-    taus = [("t5p5", "5.5 px"), ("t10p0", "10 px"), ("t2mpx", "2 matcher px"), ("t03pct", "0.3% diag")]
+    # (b) Oracle precision-recall envelope for decoupled tau_fit x tau_QC across 5 active matchers (A18, A30!)
+    dtau = v5["arm6_6e"]["decoupled_tau_yield"]
+    cfg_specs = [
+        ("t5p5__coupled", "5.5 px\ncoupled"),
+        ("t2mpx__coupled", "2 mat.px\ncoupled"),
+        ("t03pct__coupled", "0.3% d.\ncoupled"),
+        ("t03pct__qc5p5", "0.3% fit /\n5.5 QC"),
+        ("t03pct__qc2mpx", "0.3% fit /\n2 mat.px QC"),
+    ]
+    xt = np.arange(len(cfg_specs))
     cols_m = [OI["blue"], OI["green"], OI["orange"], OI["purple"], OI["vermilion"]]
-    xt = np.arange(len(taus))
     for bb, cc in zip(ACTIVE5, cols_m):
-        ys = [r5e[bb]["amalgamatch"][tk]["auroc"]["two_stage_n"] for tk, _ in taus]
-        ax2.plot(xt, ys, marker="o", lw=1.4, markersize=4.2, color=cc, label=f"{BB_SHORT[bb]} ({r5e[bb]['amalgamatch']['t5p5']['sr20']}→{r5e[bb]['amalgamatch']['t03pct']['sr20']})")
+        ys = [dtau[bb]["am_187"][ck]["yield_tp_mean"] for ck, _ in cfg_specs]
+        ax2.plot(xt, ys, marker="o", lw=1.45, markersize=4.2, color=cc, label=BB_SHORT[bb])
     ax2.set_xticks(xt)
-    ax2.set_xticklabels([lbl for _, lbl in taus], fontsize=6.6)
-    ax2.set_xlabel("MAGSAC++ inlier threshold τ")
-    ax2.set_ylabel("Cropped AmalgaMatch 2-stage AUROC")
-    ax2.set_ylim(0.85, 1.005)
-    ax2.set_title("(b) Threshold scaling: accuracy vs. QC AUROC", loc="left", fontsize=7.6)
-    ax2.legend(frameon=True, fontsize=5.3, loc="lower left", ncol=1)
+    ax2.set_xticklabels([lbl for _, lbl in cfg_specs], fontsize=6.0)
+    ax2.set_xlabel("Fitting vs. QC threshold ($\\tau_{\\mathrm{fit}}$ / $\\tau_{\\mathrm{QC}}$)")
+    ax2.set_ylabel("Oracle-envelope TP at ≥ 85% prec.")
+    ax2.set_ylim(2, 38)
+    ax2.set_title("(b) Decoupled $\\tau$ envelope (5 active matchers, n = 187)", loc="left", fontsize=7.6)
+    ax2.legend(frameon=True, fontsize=5.5, loc="upper left", ncol=2)
     ax2.grid(color=OI["lightgray"], lw=0.5)
     ax2.set_axisbelow(True)
 
@@ -1008,25 +1102,35 @@ def make_figs2(v4: dict, v3: dict) -> None:
 
 
 def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--only", default="all", help="Comma-separated subset: fig1,fig2,fig3,fig4,fig5,figs1,figs2 or all")
+    args = ap.parse_args()
+    want = set(args.only.lower().split(",")) if args.only.lower() != "all" else {"fig1", "fig2", "fig3", "fig4", "fig5", "figs1", "figs2"}
+
     setup_rc()
-    v4 = json.loads((ROOT / "results" / "immi_v4_reanalysis.json").read_text(encoding="utf-8"))
-    v3 = json.loads((ROOT / "results" / "immi_v3_reanalysis.json").read_text(encoding="utf-8"))
     ledger = json.loads((ROOT / "results" / "immi_numbers.json").read_text(encoding="utf-8"))
+    v6_p = ROOT / "results" / "immi_v6_reanalysis.json"
+    v6 = json.loads(v6_p.read_text(encoding="utf-8")) if v6_p.is_file() else None
+    v5 = v6["v5"] if v6 else json.loads((ROOT / "results" / "immi_v5_reanalysis.json").read_text(encoding="utf-8"))
+    loc = v6["local_v6"] if v6 else json.loads((ROOT / "results" / "arm7" / "v6_local_diagnostics.json").read_text(encoding="utf-8"))
 
-    # Remove stale v3 figures so directory holds strictly v4 outputs
-    for stale in ("Fig3_detector_benchmark", "Fig4_external_transfer", "FigS1_ltt_and_ensemble", "FigS2_seed_and_ablation"):
-        for ext in (".pdf", ".png", ".tif"):
-            p = OUT_DIR / f"{stale}{ext}"
-            if p.exists():
-                p.unlink()
-
-    make_fig1(ledger)
-    make_fig2(v4, v3)
-    make_fig3(v4)
-    make_fig4(v4)
-    make_fig5(v4)
-    make_figs1(v3)
-    make_figs2(v4, v3)
+    if "fig1" in want:
+        make_fig1(ledger)
+    if "fig2" in want:
+        assert v6 is not None, "Fig 2 requires results/immi_v6_reanalysis.json"
+        make_fig2(v6)
+    if "fig3" in want:
+        assert v6 is not None, "Fig 3 requires results/immi_v6_reanalysis.json"
+        make_fig3(v6)
+    if "fig4" in want:
+        assert v6 is not None, "Fig 4 requires results/immi_v6_reanalysis.json"
+        make_fig4(v6)
+    if "fig5" in want:
+        make_fig5(v5, loc)
+    if "figs1" in want:
+        make_figs1(v5)
+    if "figs2" in want:
+        make_figs2(v5)
 
 
 if __name__ == "__main__":
