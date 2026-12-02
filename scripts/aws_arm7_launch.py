@@ -534,11 +534,16 @@ def main() -> None:
             for suf in sufs
             if (LOCAL_RES / f"arm7_{bb}_{suf}.csv").is_file()
         ]
-        if seed_csvs:
+        det_caches = sorted(LOCAL_RES.glob("arm7_det_cache_*.json"), key=lambda p: p.stat().st_size, reverse=True)
+        if seed_csvs or det_caches:
             ssh_stream(ip, "mkdir -p /home/ubuntu/arm7-out/csv")
+        if seed_csvs:
             for p_csv in seed_csvs:
                 subprocess.run(["scp", *SSH_OPTS, str(p_csv), f"ubuntu@{ip}:/home/ubuntu/arm7-out/csv/{p_csv.name}"], check=True)
             log(f"Seeded {len(seed_csvs)} existing local CSVs onto remote box for resume")
+        if det_caches:
+            subprocess.run(["scp", *SSH_OPTS, str(det_caches[0]), f"ubuntu@{ip}:/home/ubuntu/arm7-out/det_cache.json"], check=True)
+            log(f"Seeded detector cache {det_caches[0].name} ({det_caches[0].stat().st_size:,} bytes)")
 
         log("Running provisioning + unit tests + GPU smoke gate...")
         ssh_stream(ip, provision_and_launch_script(backbones, args.modules, arm6_sha))
