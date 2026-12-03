@@ -217,7 +217,7 @@ def _filter_corr_by_mask(corr: Correspondences, mask_2d: np.ndarray) -> Correspo
     yt = np.clip(np.round(corr.b_xy[:, 1]).astype(int), 0, hm - 1)
     xt = np.clip(np.round(corr.b_xy[:, 0]).astype(int), 0, wm - 1)
     keep = (mask_2d[ys, xs] == 0) & (mask_2d[yt, xt] == 0)
-    return Correspondences(corr.a_xy[keep], corr.b_xy[keep], corr.conf[keep])
+    return Correspondences(corr.a_xy[keep], corr.b_xy[keep], corr.confidence[keep])
 
 
 def _run_fit_v8(
@@ -265,7 +265,7 @@ def _run_fit_v8(
                 if cur_out.get("valid_fit") and fb12 > 0.50:
                     rem = ~np.asarray(cur_fits["gric"].inliers, dtype=bool)
                     if int(rem.sum()) >= 4:
-                        cur_corr = Correspondences(cur_corr.a_xy[rem], cur_corr.b_xy[rem], cur_corr.conf[rem])
+                        cur_corr = Correspondences(cur_corr.a_xy[rem], cur_corr.b_xy[rem], cur_corr.confidence[rem])
                         try:
                             cur_fits = fit_all_models(cur_corr.b_xy, cur_corr.a_xy, ransac_threshold_px=RANSAC_PX, max_iters=max_iters, confidence=0.999)
                             cur_out = {**base_geom, **_eval_est_dict(cur_corr, cur_fits, rule, hs_orig, ht_orig, h_se, w_se, h_te, w_te, bar_h_src, bar_h_tgt, src_gt, tgt_gt, orig_hw, dt)}
@@ -599,7 +599,7 @@ def main() -> None:
                             continue
                         if len(corr_u) > n_sub:
                             sel = rng_th.choice(len(corr_u), size=n_sub, replace=False)
-                            c_sub = Correspondences(corr_u.a_xy[sel], corr_u.b_xy[sel], corr_u.conf[sel])
+                            c_sub = Correspondences(corr_u.a_xy[sel], corr_u.b_xy[sel], corr_u.confidence[sel])
                         else:
                             c_sub = corr_u
                         try:
