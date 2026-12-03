@@ -283,7 +283,8 @@ def _run_fit_v8(
         return fail, (dict(fail) if return_iter else None), (dict(fail) if return_iter else None), None, None
 
 
-def _detect_rule_v8(u8_s: np.ndarray, u8_t: np.ndarray, trt: str, gt_bs: int = 0, gt_bt: int = 0):
+def _detect_rule_v8(u8_s: np.ndarray, u8_t: np.ndarray, trt: str, gt_bs: int = 0, gt_bt: int = 0,
+                    det_cache: dict | None = None, ckey: str = ""):
     """Return (CropRule|None, mask_2d|None, ds, dt, mode_str, mask_area_frac, det_ms)."""
     hs, ws = u8_s.shape[:2]
     ht, wt = u8_t.shape[:2]
@@ -302,6 +303,13 @@ def _detect_rule_v8(u8_s: np.ndarray, u8_t: np.ndarray, trt: str, gt_bs: int = 0
     if trt == "blind_bot20":
         return CropRule("blind_bot20", "bottom", int(round(0.20 * hs)), int(round(0.20 * ht))), None, 1, 1, "blind_bot20", 0.20, 0.0
 
+    # Cache single-image OCR & adaptive band outputs across all 6 backbones (cuts ~25 min of redundant CPU OCR!)
+    full_k = f"{ckey}|{trt}" if ckey else ""
+    if det_cache is not None and full_k and trt in ("ocr_hybrid_tiled", "ms1600", "pixel_band_adaptive") and full_k in det_cache:
+        c = det_cache[full_k]
+        rule = CropRule(trt, c["side"], int(c["rs"]), int(c["rt"])) if c["side"] else None
+        return rule, None, int(c["ds"]), int(c["dt"]), str(c["m"]), float(c["af"]), float(c["ms"])
+
     if trt in ("ocr_hybrid_tiled", "ms1600", "pixel_band_adaptive"):
         fn = {"ocr_hybrid_tiled": detect_ocr_hybrid_tiled, "ms1600": detect_ocr_multiscale, "pixel_band_adaptive": detect_pixel_band_adaptive}[trt]
         rs_r, rt_r = fn(u8_s), fn(u8_t)
@@ -316,7 +324,12 @@ def _detect_rule_v8(u8_s: np.ndarray, u8_t: np.ndarray, trt: str, gt_bs: int = 0
         af = round(0.5 * ((rule.rows_src / hs if rule else 0.0) + (rule.rows_tgt / ht if rule else 0.0)), 4)
         m_s = getattr(rs_r, "mode", trt)
         m_t = getattr(rt_r, "mode", trt)
-        return rule, None, int(rs_r.detected), int(rt_r.detected), f"{m_s}|{m_t}", af, ms
+        m_str = f"{m_s}|{m_t}"
+        if det_cache is not None and full_k:
+            det_cache[full_k] = dict(side=rule.side if rule else "", rs=rule.rows_src if rule else 0,
+                                     rt=rule.rows_tgt if rule else 0, ds=int(rs_r.detected), dt=int(rt_r.detected),
+                                     m=m_str, af=af, ms=ms)
+        return rule, None, int(rs_r.detected), int(rt_r.detected), m_str, af, ms
 
     if trt in ("pair_static_p4", "routed_p4"):
         pr = detect_pair_static_overlay(u8_s, u8_t)
@@ -329,7 +342,7 @@ def _detect_rule_v8(u8_s: np.ndarray, u8_t: np.ndarray, trt: str, gt_bs: int = 0
                 return None, m2d, 1, 1, f"ps_2d_{pr.mode}", round(float(m2d.mean()), 4), round(float(pr.runtime_ms), 2)
             return None, None, 0, 0, "ps_none", 0.0, round(float(pr.runtime_ms), 2)
         # routed_p4: observable fallback to tiled OCR-hybrid when pair-static did not find a full-width static band
-        rule, _, ds, dt, ms_mode, af, ocr_ms = _detect_rule_v8(u8_s, u8_t, "ocr_hybrid_tiled")
+        rule, _, ds, dt, ms_mode, af, ocr_ms = _detect_rule_v8(u8_s, u8_t, "ocr_hybrid_tiled", det_cache=det_cache, ckey=ckey)
         return rule, None, ds, dt, f"routed_ocr({ms_mode})", af, round(float(pr.runtime_ms + ocr_ms), 2)
 
     raise ValueError(f"Unknown treatment {trt}")
@@ -402,6 +415,12 @@ def main() -> None:
     lim = args.limit if args.limit > 0 else None
     commit = git_commit()
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    cache_p = args.out_dir / "arm8_det_cache.json"
+    det_cache = json.loads(cache_p.read_text(encoding="utf-8")) if cache_p.is_file() else {}
+    def _flush_cache():
+        tmp = cache_p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(det_cache), encoding="utf-8")
+        tmp.replace(cache_p)
     matcher = make_matcher(args.backbone, device=args.device)
     t_all = time.perf_counter()
 
@@ -425,7 +444,7 @@ def main() -> None:
                     continue
                 if trt == "raw" and all(("8a_nonov", pid, args.backbone, t_, "0") in done for t_ in ("raw", "iter2_ransac", "iter3_ransac")):
                     continue
-                rule, m2d, ds_f, dt_f, m_str, af, ms_d = _detect_rule_v8(u8_s, u8_t, trt, item["gt_bar_h_src"], item["gt_bar_h_tgt"])
+                rule, m2d, ds_f, dt_f, m_str, af, ms_d = _detect_rule_v8(u8_s, u8_t, trt, item["gt_bar_h_src"], item["gt_bar_h_tgt"], det_cache, f"8an|{pid}")
                 csig = f"{rule.side}_{rule.rows_src}_{rule.rows_tgt}" if rule else "none_0_0"
                 met, m2, m3, _, _ = _run_fit_v8(
                     matcher, s_f, t_f, rule, pair_seed(0, f"8an|{pid}|{csig}"),
@@ -460,7 +479,7 @@ def main() -> None:
                     continue
                 if trt == "raw" and all(("8a_cgt", pid, args.backbone, t_, "0") in done for t_ in ("raw", "iter2_ransac", "iter3_ransac")):
                     continue
-                rule, m2d, ds_f, dt_f, m_str, af, ms_d = _detect_rule_v8(u8_s, u8_t, trt, item["bar_h_src"], item["bar_h_tgt"])
+                rule, m2d, ds_f, dt_f, m_str, af, ms_d = _detect_rule_v8(u8_s, u8_t, trt, item["bar_h_src"], item["bar_h_tgt"], det_cache, f"8ac|{pid}")
                 csig = f"{rule.side}_{rule.rows_src}_{rule.rows_tgt}" if rule else "none_0_0"
                 met, m2, m3, _, _ = _run_fit_v8(
                     matcher, s_f, t_f, rule, pair_seed(0, f"8ac|{pid}|{csig}"),
@@ -526,7 +545,13 @@ def main() -> None:
         if args.backbone in DENSE_BACKBONES:
             fp_th, w_th, done_th = _open_csv(args.out_dir / f"arm8_{args.backbone}_8b_gric_thin.csv", thin_fields, ("pair_id", "backbone", "n_sub"))
 
-        recs = am_loader.records[:lim]
+        all_recs = am_loader.records
+        if lim is not None:
+            v_first = [r for r in all_recs if r.pair_id in inv_am.index and str(inv_am.loc[r.pair_id, "overlay_class"]) == "velox_bottom_banner"]
+            other = [r for r in all_recs if r not in v_first]
+            recs = (v_first + other)[:lim]
+        else:
+            recs = all_recs
         print(f"[arm8:8b] backbone={args.backbone} AM pairs={len(recs)}", flush=True)
         for idx, rec in enumerate(recs, 1):
             pid = rec.pair_id
@@ -544,7 +569,7 @@ def main() -> None:
                     continue
                 if trt == "raw" and all(("8b_am", pid, args.backbone, t_, "0") in done for t_ in ("raw", "iter2_ransac", "iter3_ransac")):
                     continue
-                rule, m2d, ds_f, dt_f, m_str, af, ms_d = _detect_rule_v8(u8_s, u8_t, trt, gt_bh, gt_bh)
+                rule, m2d, ds_f, dt_f, m_str, af, ms_d = _detect_rule_v8(u8_s, u8_t, trt, gt_bh, gt_bh, det_cache, f"8bam|{pid}")
                 csig = f"{rule.side}_{rule.rows_src}_{rule.rows_tgt}" if rule else "none_0_0"
                 met, m2, m3, corr_u, fits_u = _run_fit_v8(
                     matcher, pair.source, pair.target, rule, pair_seed(0, f"8bam|{pid}|{csig}"),
@@ -616,7 +641,7 @@ def main() -> None:
 
                 # R10 dense-aware screening (CLAHE NMI, NGF, C_cyc) on ocr_hybrid_tiled seed-0 AM-187
                 if (pid, args.backbone) not in done_qc:
-                    rule_o, _, _, _, _, _, _ = _detect_rule_v8(u8_s, u8_t, "ocr_hybrid_tiled")
+                    rule_o, _, _, _, _, _, _ = _detect_rule_v8(u8_s, u8_t, "ocr_hybrid_tiled", det_cache=det_cache, ckey=f"8bam|{pid}")
                     csig_o = f"{rule_o.side}_{rule_o.rows_src}_{rule_o.rows_tgt}" if rule_o else "none_0_0"
                     met_f, _, _, _, fits_f = _run_fit_v8(
                         matcher, pair.source, pair.target, rule_o, pair_seed(0, f"8bam|{pid}|{csig_o}"),
@@ -690,7 +715,7 @@ def main() -> None:
                     continue
                 if trt == "raw" and all(("8c_edge", pid, args.backbone, t_, "0") in done for t_ in ("raw", "iter2_ransac")):
                     continue
-                rule, m2d, ds_f, dt_f, m_str, af, ms_d = _detect_rule_v8(u8_s, u8_t, trt)
+                rule, m2d, ds_f, dt_f, m_str, af, ms_d = _detect_rule_v8(u8_s, u8_t, trt, det_cache=det_cache, ckey=f"8ce|{pid}")
                 csig = f"{rule.side}_{rule.rows_src}_{rule.rows_tgt}" if rule else "none_0_0"
                 met, m2, _, _, _ = _run_fit_v8(
                     matcher, s_f, t_f, rule, pair_seed(0, f"8ce|{pid}|{csig}"),
@@ -731,7 +756,7 @@ def main() -> None:
             for trt in ("raw", "ocr_hybrid_tiled", "pixel_band_adaptive", "blind_bot18", "blind_bot20"):
                 if ("8c_ebc", pid, args.backbone, trt, "0") in done:
                     continue
-                rule, m2d, ds_f, dt_f, m_str, af, ms_d = _detect_rule_v8(u8_s, u8_t, trt)
+                rule, m2d, ds_f, dt_f, m_str, af, ms_d = _detect_rule_v8(u8_s, u8_t, trt, det_cache=det_cache, ckey=f"8ce|{pid}")
                 csig = f"{rule.side}_{rule.rows_src}_{rule.rows_tgt}" if rule else "none_0_0"
                 met, _, _, _, _ = _run_fit_v8(
                     matcher, s_f, t_f, rule, pair_seed(0, f"8ceb|{pid}|{csig}"),
@@ -857,7 +882,7 @@ def main() -> None:
                 s_inj, bh_s = inject_overlay(pair.source, style, variant="src", seed=p_seed)
                 t_inj, bh_t = inject_overlay(pair.target, style, variant="tgt", seed=p_seed)
                 u8_s, u8_t = _to_u8(s_inj), _to_u8(t_inj)
-                rule, _, ds_f, dt_f, m_str, af, ms_d = _detect_rule_v8(u8_s, u8_t, "ms1600")
+                rule, _, ds_f, dt_f, m_str, af, ms_d = _detect_rule_v8(u8_s, u8_t, "ms1600", det_cache=det_cache, ckey=f"8dsy|{ds}|{pid}|{style}")
                 csig = f"{rule.side}_{rule.rows_src}_{rule.rows_tgt}" if rule else "none_0_0"
                 met, _, _, _, _ = _run_fit_v8(
                     matcher, s_inj, t_inj, rule, pair_seed(0, f"8dsy|{pid}|{style}|{csig}"),
@@ -898,6 +923,7 @@ def main() -> None:
             )
             (args.out_dir / "arm8_r30_ocr_timing.json").write_text(json.dumps(timing, indent=2), encoding="utf-8")
 
+    _flush_cache()
     print(f"[arm8 DONE] backbone={args.backbone} elapsed={time.perf_counter()-t_all:.1f}s", flush=True)
 
 
