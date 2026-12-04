@@ -317,7 +317,18 @@ def _detect_craft_unit_gpu(gray: np.ndarray, craft_reader, ocr_engine) -> tuple[
                 rec_out = None
             if not rec_out:
                 continue
-            txt, conf = str(rec_out[0][0]).strip(), float(rec_out[0][1])
+            item = rec_out[0]
+            try:
+                if isinstance(item, (list, tuple)) and len(item) >= 3:
+                    txt, conf = str(item[1]).strip(), float(item[2])
+                elif isinstance(item, (list, tuple)) and len(item) == 2:
+                    txt, conf = str(item[0]).strip(), float(item[1])
+                elif isinstance(rec_out, (list, tuple)) and len(rec_out) == 2 and isinstance(rec_out[0], str):
+                    txt, conf = str(rec_out[0]).strip(), float(rec_out[1])
+                else:
+                    continue
+            except (ValueError, TypeError, IndexError):
+                continue
             if conf >= 0.60 and sum(c.isalnum() for c in txt) >= 2:
                 kept_b.append((x0, x1, y0, y1))
                 kept_txt.append(txt)
@@ -722,7 +733,7 @@ def main() -> None:
         for item in rp_recs:
             s = cv2.imread(str(args.arm6_data / item["src_rel"]), cv2.IMREAD_GRAYSCALE)
             t = cv2.imread(str(args.arm6_data / item["tgt_rel"]), cv2.IMREAD_GRAYSCALE)
-            _eval_other_pair("10c_real24", "real_pairs", item["vendor"], item["pair_id"], "non_overlapping", s, t, int(item["gt_bar_h_src"]), int(item["gt_bar_h_tgt"]), None, None, None, ("adaptive_band_24", "cascade_hdr_band_ocr"))
+            _eval_other_pair("10c_real24", "real_nonvelox", item["vendor"], item["pair_id"], "non_overlapping", s, t, int(item["gt_bar_h_src"]), int(item["gt_bar_h_tgt"]), None, None, None, ("adaptive_band_24", "cascade_hdr_band_ocr"))
         for rec in cgt_recs:
             s = cv2.imread(str(args.arm6_data / rec["src_rel"]), cv2.IMREAD_GRAYSCALE)
             t = cv2.imread(str(args.arm6_data / rec["tgt_rel"]), cv2.IMREAD_GRAYSCALE)
